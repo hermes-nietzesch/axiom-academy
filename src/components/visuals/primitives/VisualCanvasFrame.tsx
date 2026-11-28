@@ -1,13 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
   Table2,
 } from 'lucide-react';
+import { InlineCodeText } from '@/components/common/InlineCodeText';
 
 /**
  * Observes both the OS prefers-reduced-motion media query and AXIOM's
@@ -82,13 +85,14 @@ export interface VisualCanvasFrameProps {
   accessibleTable?: React.ReactNode;
   accessibleTableSummary?: string;
   accessibleTableDefaultOpen?: boolean;
+  expandable?: boolean;
   children: React.ReactNode;
 }
 
 /**
  * Calm minimalist editorial canvas frame shared by interactive visualizers.
- * Provides an honest simulation-vs-Python badge, transport controls,
- * step progress dots, reduced-motion awareness, and an accessible state table slot.
+ * Provides an honest simulation-vs-Python badge, reusable Expanded Illustration Mode,
+ * transport controls, step progress dots, reduced-motion awareness, and an accessible state table slot.
  */
 export function VisualCanvasFrame({
   title,
@@ -114,15 +118,84 @@ export function VisualCanvasFrame({
   toolbarExtra,
   accessibleTable,
   accessibleTableSummary = 'Accessible State Table (Screen-Reader & Keyboard Equivalent)',
-  accessibleTableDefaultOpen = true,
+  accessibleTableDefaultOpen = false,
+  expandable = true,
   children,
 }: VisualCanvasFrameProps) {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const expandBtnRef = useRef<HTMLButtonElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const wasExpandedRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+    if (isExpanded) {
+      wasExpandedRef.current = true;
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+
+      const raf = window.requestAnimationFrame(() => {
+        closeBtnRef.current?.focus();
+      });
+
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setIsExpanded(false);
+          return;
+        }
+        if (e.key === 'Tab' && dialogRef.current) {
+          const focusables = Array.from(
+            dialogRef.current.querySelectorAll<HTMLElement>(
+              'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
+            ),
+          ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+          if (focusables.length === 0) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          if (e.shiftKey && document.activeElement === first) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      };
+
+      window.addEventListener('keydown', handleKeyDown);
+      return () => {
+        window.cancelAnimationFrame(raf);
+        window.removeEventListener('keydown', handleKeyDown);
+        document.body.style.overflow = prevOverflow;
+      };
+    }
+
+    if (wasExpandedRef.current) {
+      wasExpandedRef.current = false;
+      window.requestAnimationFrame(() => {
+        expandBtnRef.current?.focus();
+      });
+    }
+    return undefined;
+  }, [isExpanded]);
+
   const hasTransport = Boolean(onBack || onTogglePlay || onNext || onReplay || onReset);
   const showStepCounter =
     typeof stepIndex === 'number' && typeof totalSteps === 'number' && totalSteps > 0;
 
   return (
-    <div className="visual-frame" data-testid={testId}>
+    <div
+      ref={dialogRef}
+      className={isExpanded ? 'visual-frame visual-frame-expanded' : 'visual-frame'}
+      data-testid={testId}
+      data-expanded={isExpanded ? 'true' : 'false'}
+      role={isExpanded ? 'dialog' : undefined}
+      aria-modal={isExpanded ? true : undefined}
+      aria-label={isExpanded ? `${title} — Expanded Illustration View` : undefined}
+    >
       {/* Editorial Canvas Header */}
       <div
         className="visual-toolbar"
@@ -131,7 +204,7 @@ export function VisualCanvasFrame({
           backgroundColor: 'var(--bg-recessed)',
           flexDirection: 'column',
           alignItems: 'stretch',
-          gap: 'var(--space-3)',
+          gap: 'var(--space-2)',
         }}
       >
         <div
@@ -140,7 +213,7 @@ export function VisualCanvasFrame({
             flexWrap: 'wrap',
             alignItems: 'flex-start',
             justifyContent: 'space-between',
-            gap: 'var(--space-3)',
+            gap: 'var(--space-2)',
           }}
         >
           <div style={{ minWidth: 0, flex: '1 1 260px' }}>
@@ -150,7 +223,7 @@ export function VisualCanvasFrame({
                 flexWrap: 'wrap',
                 alignItems: 'center',
                 gap: 'var(--space-2)',
-                marginBottom: '0.25rem',
+                marginBottom: '0.2rem',
               }}
             >
               <span className="badge badge-accent">{simulationLabel}</span>
@@ -159,12 +232,15 @@ export function VisualCanvasFrame({
                   Step {stepIndex + 1} / {totalSteps}
                 </span>
               )}
+              {isExpanded && (
+                <span className="badge badge-indigo">Expanded Canvas</span>
+              )}
             </div>
             <h3
               style={{
                 margin: 0,
                 fontFamily: 'var(--font-serif, Georgia, serif)',
-                fontSize: '1.12rem',
+                fontSize: isExpanded ? '1.3rem' : '1.14rem',
                 fontWeight: 600,
                 color: 'var(--text-primary)',
                 letterSpacing: '-0.01em',
@@ -175,20 +251,55 @@ export function VisualCanvasFrame({
             {subtitle && (
               <p
                 style={{
-                  margin: '0.2rem 0 0',
+                  margin: '0.15rem 0 0',
                   fontSize: '0.84rem',
                   color: 'var(--text-secondary)',
                   lineHeight: 1.45,
                 }}
               >
-                {subtitle}
+                <InlineCodeText text={subtitle} />
               </p>
             )}
           </div>
 
-          {headerRight && (
+          {(headerRight || expandable) && (
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-2)' }}>
               {headerRight}
+              {expandable && (
+                isExpanded ? (
+                  <button
+                    ref={closeBtnRef}
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    data-testid="visual-close-expanded-btn"
+                    onClick={() => setIsExpanded(false)}
+                  >
+                    <Minimize2 size={14} aria-hidden="true" />
+                    <span>
+                      Close{' '}
+                      <span className="sr-only">expanded illustration view</span>
+                    </span>
+                    <span className="visual-esc-hint mono" aria-hidden="true">
+                      Esc
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    ref={expandBtnRef}
+                    type="button"
+                    className="btn btn-sm"
+                    data-testid="visual-expand-btn"
+                    aria-expanded={false}
+                    onClick={() => setIsExpanded(true)}
+                  >
+                    <Maximize2 size={14} aria-hidden="true" />
+                    <span>
+                      Expand{' '}
+                      <span className="sr-only">illustration view</span>
+                    </span>
+                  </button>
+                )
+              )}
             </div>
           )}
         </div>

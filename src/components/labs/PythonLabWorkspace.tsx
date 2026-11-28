@@ -801,17 +801,25 @@ export function PythonLabWorkspace({
   );
 
   return (
-    <div className="lab-shell" data-lab-id={lab.id}>
+    <div
+      className="lab-shell"
+      data-lab-id={lab.id}
+      data-activity={isDiagnostic ? 'explore' : isAssessmentMode ? 'demonstrate' : 'practice'}
+    >
       <div className="lab-header">
         <div style={{ maxWidth: '68ch' }}>
           <div
             style={{
               display: 'flex',
               flexWrap: 'wrap',
+              alignItems: 'center',
               gap: 'var(--space-2)',
               marginBottom: 'var(--space-2)',
             }}
           >
+            <span className="activity-eyebrow">
+              {isDiagnostic ? 'Explore' : isAssessmentMode ? 'Demonstrate' : 'Practice'}
+            </span>
             <span className="badge badge-accent">{resolvedLab.contextLabel}</span>
             <span className="badge">
               Browser Python · {lab.resourceLimits.timeoutMs / 1000}s timeout ·{' '}

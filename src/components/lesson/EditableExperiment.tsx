@@ -93,6 +93,7 @@ export function EditableExperiment({
     <section
       id={id}
       className="lab-shell"
+      data-activity="explore"
       aria-label={title}
       data-testid="editable-experiment"
     >
@@ -102,10 +103,12 @@ export function EditableExperiment({
             style={{
               display: 'flex',
               flexWrap: 'wrap',
+              alignItems: 'center',
               gap: 'var(--space-2)',
               marginBottom: 'var(--space-2)',
             }}
           >
+            <span className="activity-eyebrow">Explore</span>
             <span className="badge badge-accent">Editable Sandbox · Real Browser Python 3</span>
             {objectiveIds.length > 0 && (
               <span className="mono" style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>

@@ -101,27 +101,28 @@ export function ReferenceArrowSvg({
       {shouldAnimate && (
         <style>{`
           @keyframes axiomArrowDraw_${animId} {
-            from { stroke-dashoffset: 24; }
+            from { stroke-dashoffset: 220; }
             to { stroke-dashoffset: 0; }
           }
         `}</style>
       )}
       <path
+        data-arrow-state={state}
         d={pathD}
         fill="none"
         stroke={stroke}
         strokeWidth={strokeWidth}
-        strokeDasharray={shouldAnimate ? '260' : strokeDasharray}
+        strokeDasharray={shouldAnimate ? '320' : strokeDasharray}
         strokeLinecap="round"
         markerEnd={markerEnd}
         style={
           shouldAnimate
             ? {
-                animation: `axiomArrowDraw_${animId} 260ms ease-out forwards`,
-                transition: 'd 220ms ease, stroke 180ms ease',
+                animation: `axiomArrowDraw_${animId} 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards`,
+                transition: 'd 240ms ease, stroke 180ms ease',
               }
             : {
-                transition: reducedMotion ? 'none' : 'stroke 180ms ease',
+                transition: reducedMotion ? 'none' : 'd 220ms ease, stroke 180ms ease, opacity 180ms ease',
               }
         }
       >

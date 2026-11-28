@@ -70,8 +70,22 @@ export interface BlockRendererProps {
 
 function MissionHookView({ block }: { block: MissionHookBlock }) {
   return (
-    <section id={block.id} className="panel panel-accent" data-block-type={block.type}>
-      <div style={{ marginBottom: 'var(--space-2)' }}>
+    <section
+      id={block.id}
+      className="panel block-reading-measure"
+      data-block-type={block.type}
+      data-activity="understand"
+    >
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 'var(--space-2)',
+          marginBottom: 'var(--space-2)',
+        }}
+      >
+        <span className="activity-eyebrow">Understand</span>
         <span className="badge badge-accent">Mission Hook</span>
       </div>
       <h2 style={{ marginBottom: '0.35rem' }}>{block.title}</h2>
@@ -144,7 +158,13 @@ function ObjectiveCardView({
   const displayList = targetObjectives.length > 0 ? targetObjectives : lesson.objectives;
 
   return (
-    <section id={block.id} className="panel" data-block-type={block.type} aria-label={block.title}>
+    <section
+      id={block.id}
+      className="panel block-reading-measure"
+      data-block-type={block.type}
+      data-activity="understand"
+      aria-label={block.title}
+    >
       <div
         style={{
           display: 'flex',
@@ -155,9 +175,12 @@ function ObjectiveCardView({
           marginBottom: 'var(--space-3)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-          <Target size={16} color="var(--accent-primary)" aria-hidden="true" />
-          <h2 style={{ margin: 0 }}>{block.title}</h2>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+          <span className="activity-eyebrow">Understand</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <Target size={16} color="var(--accent-indigo)" aria-hidden="true" />
+            <h2 style={{ margin: 0 }}>{block.title}</h2>
+          </div>
         </div>
         <span className="badge">{displayList.length} Observable Objectives</span>
       </div>
@@ -228,12 +251,25 @@ function VisualInstrumentFallback({ title }: { title: string }) {
 function MechanismStepperView({ block }: { block: MechanismStepperBlock }) {
   return (
     <section id={block.id} data-block-type={block.type} aria-label={block.title}>
-      <div style={{ marginBottom: 'var(--space-2)' }}>
-        <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-          {block.objectiveIds.join(' · ')}
-        </span>
+      <div className="block-reading-measure" style={{ marginBottom: 'var(--space-3)' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 'var(--space-2)',
+            marginBottom: '0.2rem',
+          }}
+        >
+          <span className="activity-eyebrow" style={{ color: 'var(--accent-indigo)' }}>
+            Understand · Interactive Mechanism
+          </span>
+          <span className="mono" style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+            {block.objectiveIds.join(' · ')}
+          </span>
+        </div>
         <h2 style={{ marginBottom: '0.25rem' }}>{block.title}</h2>
-        <p className="prose" style={{ margin: 0, fontSize: '0.9rem' }}>
+        <p className="prose" style={{ margin: 0, fontSize: '0.92rem' }}>
           <InlineCodeText text={block.instructions} />
         </p>
       </div>
@@ -269,7 +305,15 @@ function NarrativeBlockList({
   if (blocks.length === 0) return null;
 
   return (
-    <section id={sectionId} className="panel" aria-label="Conceptual explanations">
+    <section
+      id={sectionId}
+      className="panel block-reading-measure"
+      data-activity="understand"
+      aria-label="Conceptual explanations"
+    >
+      <div style={{ marginBottom: 'var(--space-3)' }}>
+        <span className="activity-eyebrow">Understand</span>
+      </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
         {blocks.map((nb) => (
           <div key={nb.id} id={nb.id} className="prose">
@@ -315,10 +359,25 @@ function WorkedExampleView({
   example: LessonPack['workedExample'];
 }) {
   return (
-    <section id={id} className="panel" data-block-type="worked_example" aria-label={example.title}>
-      <span className="badge badge-accent" style={{ marginBottom: '0.4rem' }}>
-        Worked Example
-      </span>
+    <section
+      id={id}
+      className="panel block-reading-measure"
+      data-block-type="worked_example"
+      data-activity="understand"
+      aria-label={example.title}
+    >
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 'var(--space-2)',
+          marginBottom: '0.4rem',
+        }}
+      >
+        <span className="activity-eyebrow">Understand</span>
+        <span className="badge badge-indigo">Worked Example</span>
+      </div>
       <h2>{example.title}</h2>
       <p className="prose">
         <InlineCodeText text={example.context} />
@@ -378,7 +437,13 @@ function GuidedScaffoldView({
   const blankMatches = practice.incompleteCode.match(/___/g) ?? [];
 
   return (
-    <section id={block.id} className="panel" data-block-type={block.type} aria-label={practice.title}>
+    <section
+      id={block.id}
+      className="panel block-reading-measure"
+      data-block-type={block.type}
+      data-activity="practice"
+      aria-label={practice.title}
+    >
       <div
         style={{
           display: 'flex',
@@ -388,7 +453,10 @@ function GuidedScaffoldView({
           marginBottom: '0.4rem',
         }}
       >
-        <span className="badge badge-accent">Guided Scaffold (Faded Practice)</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+          <span className="activity-eyebrow">Practice</span>
+          <span className="badge badge-amber">Guided Scaffold (Faded Practice)</span>
+        </div>
         <span className="mono" style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
           {practice.objectiveIds.join(' · ')}
         </span>
@@ -534,8 +602,9 @@ function TransferProblemView({
   return (
     <section
       id={block.id}
-      className="panel"
+      className="panel block-reading-measure"
       data-block-type={block.type}
+      data-activity="demonstrate"
       aria-label={transfer.title}
     >
       <div
@@ -548,10 +617,13 @@ function TransferProblemView({
           marginBottom: '0.4rem',
         }}
       >
-        <span className="badge badge-accent">
-          <Compass size={12} aria-hidden="true" />
-          Transfer Challenge
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+          <span className="activity-eyebrow">Demonstrate</span>
+          <span className="badge badge-sage">
+            <Compass size={12} aria-hidden="true" />
+            Transfer Challenge
+          </span>
+        </div>
         {linkedLab && (
           <Link to={`/lab/${linkedLab.id}`} className="btn btn-sm">
             <Maximize2 size={13} aria-hidden="true" />
@@ -606,13 +678,23 @@ function QuickReferenceView({
   return (
     <section
       id={block.id}
-      className="panel"
+      className="panel block-reading-measure"
       data-block-type={block.type}
+      data-activity="remember"
       aria-label="Summary, quick reference, and sources"
     >
-      <span className="badge badge-accent" style={{ marginBottom: '0.4rem' }}>
-        Quick Reference &amp; Transfer Summary
-      </span>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 'var(--space-2)',
+          marginBottom: '0.4rem',
+        }}
+      >
+        <span className="activity-eyebrow">Remember</span>
+        <span className="badge badge-amber">Quick Reference &amp; Transfer Summary</span>
+      </div>
       <h2 id="reference-heading">{block.title || 'Key Takeaways'}</h2>
 
       <ul style={{ paddingLeft: '1.25rem', color: 'var(--text-secondary)' }}>
@@ -813,7 +895,7 @@ export function BlockRenderer({
 
       case 'prediction_commit':
         return (
-          <div id={block.id} data-block-type={block.type}>
+          <div id={block.id} className="block-reading-measure" data-block-type={block.type}>
             <PredictionChallenge challenge={lesson.predictionChallenge} />
           </div>
         );
@@ -823,14 +905,16 @@ export function BlockRenderer({
 
       case 'editable_experiment':
         return wrapWithScopedNarratives(
-          <EditableExperiment
-            id={block.id}
-            title={block.title}
-            objectiveIds={block.objectiveIds}
-            prompt={block.prompt}
-            presets={block.presets}
-            starterCode={block.starterCode}
-          />,
+          <div className="block-reading-measure">
+            <EditableExperiment
+              id={block.id}
+              title={block.title}
+              objectiveIds={block.objectiveIds}
+              prompt={block.prompt}
+              presets={block.presets}
+              starterCode={block.starterCode}
+            />
+          </div>,
           false,
         );
 
@@ -848,13 +932,13 @@ export function BlockRenderer({
         const lab = lesson.independentExercise.find((l) => l.id === block.labId);
         if (!lab) {
           return (
-            <div id={block.id} className="panel-recessed" data-block-type={block.type}>
+            <div id={block.id} className="panel-recessed block-reading-measure" data-block-type={block.type}>
               Lab <code>{block.labId}</code> is not present in this lesson pack.
             </div>
           );
         }
         return (
-          <div id={block.id} data-block-type={block.type}>
+          <div id={block.id} className="block-reading-measure" data-block-type={block.type}>
             <PythonLabWorkspace lab={lab} />
           </div>
         );
@@ -868,7 +952,7 @@ export function BlockRenderer({
         const checksToRender =
           filteredChecks.length > 0 ? filteredChecks : lesson.misconceptionChecks;
         return (
-          <div id={block.id} data-block-type={block.type}>
+          <div id={block.id} className="block-reading-measure" data-block-type={block.type}>
             <MisconceptionQuiz checks={checksToRender} />
           </div>
         );
@@ -885,16 +969,18 @@ export function BlockRenderer({
 
       case 'retrieval_prompt':
         return (
-          <UnderstandingCheck
-            id={block.id}
-            lessonId={lesson.lessonId}
-            title={block.title}
-            objectiveId={block.objectiveId}
-            prompt={block.prompt}
-            codeSnippet={block.codeSnippet}
-            expectedConcepts={block.expectedConcepts}
-            rubricHint={block.rubricHint}
-          />
+          <div className="block-reading-measure">
+            <UnderstandingCheck
+              id={block.id}
+              lessonId={lesson.lessonId}
+              title={block.title}
+              objectiveId={block.objectiveId}
+              prompt={block.prompt}
+              codeSnippet={block.codeSnippet}
+              expectedConcepts={block.expectedConcepts}
+              rubricHint={block.rubricHint}
+            />
+          </div>
         );
 
       case 'quick_reference':
@@ -903,7 +989,7 @@ export function BlockRenderer({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+    <div className="block-list-stack">
       {explicitPropNarratives.length > 0 && (
         <NarrativeBlockList blocks={explicitPropNarratives} />
       )}

@@ -85,6 +85,7 @@ export function UnderstandingCheck({
     <section
       id={id}
       className="panel"
+      data-activity="remember"
       aria-labelledby={`${inputBaseId}-heading`}
       data-testid="understanding-check"
     >
@@ -99,6 +100,7 @@ export function UnderstandingCheck({
         }}
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
+          <span className="activity-eyebrow">Remember</span>
           <span className="badge badge-accent">Understanding Check</span>
           <span className="badge badge-amber">Self-Reported Explanation (Local Only)</span>
         </div>

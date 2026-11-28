@@ -30,11 +30,77 @@
 /* Editorial Chapter & Visual Instrument Surfaces */
 .editorial-chapter {
   width: 100%;
-  max-width: min(100%, var(--measure));
+  max-width: min(100%, 1040px);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
+}
+
+.block-list-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: 100%;
+}
+
+.block-reading-measure {
+  width: 100%;
+  max-width: min(100%, 74ch);
+  margin-inline: auto;
+}
+
+.lesson-workbench .block-reading-measure {
+  max-width: 100%;
+}
+
+/* Subtle 5-Activity Visual Distinction */
+.activity-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--font-sans);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+[data-activity='understand'] {
+  border-left: 3px solid var(--accent-indigo);
+}
+[data-activity='understand'] > .activity-eyebrow,
+[data-activity='understand'] .activity-eyebrow {
+  color: var(--accent-indigo);
+}
+
+[data-activity='explore'] {
+  border-left: 3px solid var(--accent-primary);
+}
+[data-activity='explore'] .activity-eyebrow {
+  color: var(--accent-primary);
+}
+
+[data-activity='practice'] {
+  border-left: 3px solid var(--amber);
+}
+[data-activity='practice'] .activity-eyebrow {
+  color: var(--amber);
+}
+
+[data-activity='demonstrate'] {
+  border-left: 3px solid var(--accent-sage);
+}
+[data-activity='demonstrate'] .activity-eyebrow {
+  color: var(--accent-sage);
+}
+
+[data-activity='remember'] {
+  border-left: 3px solid var(--amber);
+}
+[data-activity='remember'] .activity-eyebrow {
+  color: var(--amber);
 }
 
 .editorial-chapter-title,
@@ -523,6 +589,84 @@
   box-shadow: var(--shadow-sm);
 }
 
+.visual-frame-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  border-radius: 0;
+  border: none;
+  background-color: var(--bg-canvas);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  box-shadow: none;
+}
+
+.visual-frame-expanded .visual-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: var(--space-3) var(--space-5);
+}
+
+.visual-frame-expanded .visual-body {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: var(--space-5);
+  flex: 1 0 auto;
+}
+
+.visual-esc-hint {
+  font-size: 0.7rem;
+  opacity: 0.85;
+  padding: 0.05rem 0.3rem;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  line-height: 1.2;
+}
+
+@keyframes axiom-scan-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--accent-soft);
+  }
+  50% {
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+}
+
+@keyframes axiom-token-arrive {
+  from {
+    opacity: 0.35;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.axiom-scan-active {
+  animation: axiom-scan-pulse 750ms ease-in-out infinite;
+}
+
+.axiom-token-arrive {
+  animation: axiom-token-arrive 220ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .axiom-scan-active,
+  .axiom-token-arrive {
+    animation: none !important;
+  }
+}
+
+html[data-reduced-motion='true'] .axiom-scan-active,
+html[data-reduced-motion='true'] .axiom-token-arrive {
+  animation: none !important;
+}
+
 .visual-toolbar {
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border-subtle);
@@ -531,14 +675,14 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .visual-body {
-  padding: var(--space-5);
+  padding: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 .trace-code-line {
@@ -809,6 +953,11 @@
 
   .visual-stage,
   .visual-body {
+    padding: var(--space-3);
+  }
+
+  .visual-frame-expanded .visual-toolbar,
+  .visual-frame-expanded .visual-body {
     padding: var(--space-3);
   }
 }

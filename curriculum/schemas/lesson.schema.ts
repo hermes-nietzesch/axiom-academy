@@ -402,6 +402,7 @@ export const LessonChapterSchema = z.object({
   number: z.number().int().positive(),
   title: z.string().min(1),
   shortLabel: z.string().min(1),
+  navSubtitle: z.string().min(1).optional(),
   summary: z.string().min(1),
   estimatedMinutes: z.number().int().positive(),
   objectiveIds: z.array(z.string().min(1)).min(1),

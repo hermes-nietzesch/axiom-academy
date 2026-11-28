@@ -210,7 +210,7 @@ const EXEC_SCENARIOS: ExecScenario[] = [
         statement: 'num_b = int(raw_b)',
         explanation:
           'Calls `int("81")`, parsing `"81"` into integer `81` (`int`) and binding `num_b`.',
-        keyInsight: 'Original `raw_b` remains `"81"` (`str`); `int()` creates a new `int` object `81`.',
+        keyInsight: 'Original `raw_b` remains `"81"` (`str`); `int()` produces the exact integer `81`.',
         updatedBinding: 'num_b',
         variables: [
           { name: 'raw_a', valueRepr: '"9"', typeName: 'str' },
@@ -557,8 +557,8 @@ function renderLensPanel(lens: EvaluationLens) {
                         ? '2px solid var(--accent-primary)'
                         : '1px solid var(--border-subtle)',
                     backgroundColor:
-                      idx === lens.compareIndex ? 'var(--accent-soft)' : 'var(--bg-surface)',
-                    opacity: idx > lens.compareIndex ? 0.52 : 1,
+                      idx === lens.compareIndex ? 'var(--accent-soft)' : 'var(--bg-recessed)',
+                    color: idx > lens.compareIndex ? 'var(--text-muted)' : 'var(--text-primary)',
                     fontSize: '0.84rem',
                     fontWeight: 700,
                   }}
@@ -858,6 +858,7 @@ export function ProgramExecutionVisualizer({
       testId="program-execution-visualizer"
       title={scenario.title}
       subtitle={scenario.subtitle}
+      simulationLabel="Conceptual Execution Simulation (matches Python 3.13)"
       stepIndex={safeIdx}
       totalSteps={scenario.steps.length}
       stepCounterTestId="program-execution-step-counter"
@@ -899,105 +900,121 @@ export function ProgramExecutionVisualizer({
       accessibleTableSummary="Accessible Textual Execution Log (All Steps)"
       accessibleTableDefaultOpen={false}
     >
+      <style>{`
+        .axiom-exec-stage {
+          container-type: inline-size;
+        }
+        .axiom-exec-grid {
+          display: grid;
+          grid-template-columns: minmax(220px, 0.85fr) minmax(0, 1.45fr);
+          gap: var(--space-3);
+          align-items: start;
+        }
+        @container (max-width: 680px) {
+          .axiom-exec-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+        @media (max-width: 720px) {
+          .axiom-exec-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+      `}</style>
+
       <div
+        className="axiom-exec-stage"
         role="tabpanel"
         id={`${baseId}-panel-${scenario.id}`}
         aria-labelledby={`${baseId}-tab-${scenario.id}`}
-        style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}
+        style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}
       >
-        {/* Instruction List + Expression Evaluation Lens */}
-        <div className="grid-2" style={{ alignItems: 'start' }}>
-          {/* Source Code Execution Pointer */}
-          <div className="panel-recessed" style={{ padding: 'var(--space-3)' }}>
-            <div className="telemetry-label" style={{ marginBottom: 'var(--space-2)' }}>
-              Source Code (Top-to-Bottom Execution)
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
-              {scenario.lines.map((lineText, idx) => {
-                const lineNum = idx + 1;
-                const matchingStepIdx = scenario.steps.findIndex(
-                  (s) => s.lineNumber === lineNum,
-                );
-                const isActive = activeStep.lineNumber === lineNum;
-                const isDone =
-                  matchingStepIdx !== -1 && matchingStepIdx < safeIdx;
-                const isUnreached = matchingStepIdx === -1;
+        {/* Linked 2-Column Stage: Left Code Pointer -> Right Evaluation + Changed Variable + Stdout */}
+        <div className="axiom-exec-grid">
+          {/* Left Column: Source Code Pointer + Explanation */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+            <div className="panel-recessed" style={{ padding: 'var(--space-3)' }}>
+              <div className="telemetry-label" style={{ marginBottom: 'var(--space-2)' }}>
+                1. Instruction Pointer
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                {scenario.lines.map((lineText, idx) => {
+                  const lineNum = idx + 1;
+                  const matchingStepIdx = scenario.steps.findIndex(
+                    (s) => s.lineNumber === lineNum,
+                  );
+                  const isActive = activeStep.lineNumber === lineNum;
+                  const isDone =
+                    matchingStepIdx !== -1 && matchingStepIdx < safeIdx;
+                  const isUnreached = matchingStepIdx === -1;
 
-                return (
-                  <button
-                    key={lineNum}
-                    ref={(el) => {
-                      lineRefs.current[matchingStepIdx] = el;
-                    }}
-                    type="button"
-                    className={`trace-code-line ${isActive ? 'active' : ''}`}
-                    disabled={isUnreached}
-                    onClick={() => {
-                      if (matchingStepIdx !== -1) {
-                        setPlaying(false);
-                        setStepIdx(matchingStepIdx);
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (matchingStepIdx !== -1) handleLineKeyDown(e, matchingStepIdx);
-                    }}
-                    aria-current={isActive ? 'step' : undefined}
-                    style={{
-                      opacity: isUnreached ? 0.45 : 1,
-                      cursor: isUnreached ? 'not-allowed' : 'pointer',
-                    }}
-                  >
-                    <span
+                  return (
+                    <button
+                      key={lineNum}
+                      ref={(el) => {
+                        lineRefs.current[matchingStepIdx] = el;
+                      }}
+                      type="button"
+                      className={`trace-code-line ${isActive ? 'active' : ''}`}
+                      disabled={isUnreached}
+                      onClick={() => {
+                        if (matchingStepIdx !== -1) {
+                          setPlaying(false);
+                          setStepIdx(matchingStepIdx);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (matchingStepIdx !== -1) handleLineKeyDown(e, matchingStepIdx);
+                      }}
+                      aria-current={isActive ? 'step' : undefined}
                       style={{
-                        color: isActive
-                          ? activeStep.isHalted
-                            ? 'var(--fail)'
-                            : 'var(--text-primary)'
-                          : isDone
-                            ? 'var(--pass)'
-                            : 'var(--text-muted)',
-                        fontWeight: isActive ? 700 : 500,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.2rem',
+                        opacity: isUnreached ? 0.45 : 1,
+                        cursor: isUnreached ? 'not-allowed' : 'pointer',
                       }}
                     >
-                      {isActive ? '▶' : isDone ? <Check size={11} aria-hidden="true" /> : '·'}{' '}
-                      {lineNum}
-                    </span>
-                    <code style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-                      {lineText}
-                    </code>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Right Column: Expression Evaluation Lens + Step Narration */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-            <div className="panel-recessed" aria-live="polite">
-              <div className="telemetry-label" style={{ marginBottom: 'var(--space-2)' }}>
-                Expression Evaluation Lens
+                      <span
+                        style={{
+                          color: isActive
+                            ? activeStep.isHalted
+                              ? 'var(--fail)'
+                              : 'var(--text-primary)'
+                            : isDone
+                              ? 'var(--pass)'
+                              : 'var(--text-muted)',
+                          fontWeight: isActive ? 700 : 500,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.2rem',
+                        }}
+                      >
+                        {isActive ? '▶' : isDone ? <Check size={11} aria-hidden="true" /> : '·'}{' '}
+                        {lineNum}
+                      </span>
+                      <code style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                        {lineText}
+                      </code>
+                    </button>
+                  );
+                })}
               </div>
-              {renderLensPanel(activeStep.lens)}
             </div>
 
             <div
               className={`callout ${activeStep.isHalted ? 'callout-fail' : 'callout-note'}`}
+              style={{ padding: 'var(--space-3)' }}
               aria-live="polite"
             >
               <div className="callout-title">
                 Line {activeStep.lineNumber}: {activeStep.statement}
               </div>
-              <p style={{ margin: '0 0 0.45rem', fontSize: '0.88rem' }}>
+              <p style={{ margin: '0 0 0.4rem', fontSize: '0.86rem' }}>
                 <InlineCodeText text={activeStep.explanation} />
               </p>
               <div
                 style={{
-                  fontSize: '0.8rem',
+                  fontSize: '0.79rem',
                   color: 'var(--text-secondary)',
-                  paddingTop: '0.35rem',
+                  paddingTop: '0.3rem',
                   borderTop: '1px solid var(--border-subtle)',
                 }}
               >
@@ -1005,77 +1022,141 @@ export function ProgramExecutionVisualizer({
               </div>
             </div>
           </div>
-        </div>
 
-        {/* Live Variable State (TypedValueToken pills) + Updated Binding Highlight */}
-        <div className="panel-recessed">
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 'var(--space-2)',
-              marginBottom: 'var(--space-2)',
-            }}
-          >
-            <span className="telemetry-label">Live Variable State</span>
-            {activeStep.updatedBinding ? (
-              <span className="badge badge-accent mono">
-                Updated Binding: {activeStep.updatedBinding}
-              </span>
-            ) : (
-              <span className="badge mono">
-                {activeStep.isHalted ? 'No new binding (Halted)' : 'Bindings Unchanged'}
-              </span>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-            {activeStep.variables.map((v) => (
-              <TypedValueToken
-                key={v.name}
-                label={v.name}
-                valueRepr={v.valueRepr}
-                typeName={v.typeName}
-                highlight={Boolean(v.updated)}
-                badgeText={v.updated ? 'updated' : undefined}
-              />
-            ))}
-          </div>
-        </div>
-
-        {/* Progressive Program Output (stdout) Terminal Strip */}
-        <div className="panel-recessed">
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 'var(--space-2)',
-            }}
-          >
-            <span
-              className="telemetry-label"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+          {/* Right Column: Enlarged Expression Evaluation + Changed-Only Variable State + Stdout */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+            {/* 2. Expression Evaluation Lens */}
+            <div
+              className="panel-recessed"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                border: '1.5px solid var(--border-strong)',
+                padding: 'var(--space-4)',
+              }}
+              aria-live="polite"
             >
-              <Terminal size={13} aria-hidden="true" />
-              <span>Program Output (stdout)</span>
-            </span>
-            <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-              {activeStep.stdoutSoFar.length} line{activeStep.stdoutSoFar.length === 1 ? '' : 's'}
-            </span>
-          </div>
-          <div className="console-pane" aria-live="polite">
-            {activeStep.stdoutSoFar.length > 0 ? (
-              activeStep.stdoutSoFar.map((line, i) => <div key={i}>{line}</div>)
-            ) : (
-              <span style={{ color: 'var(--text-muted)' }}>
-                {activeStep.isHalted
-                  ? '(No stdout produced — traceback halted execution before print().)'
-                  : '(No stdout yet — values sit in variables until print(...) runs.)'}
-              </span>
-            )}
+              <div className="telemetry-label" style={{ marginBottom: 'var(--space-2)' }}>
+                2. Expression Evaluation Lens
+              </div>
+              {renderLensPanel(activeStep.lens)}
+            </div>
+
+            {/* 3. Changed-Only Variable State */}
+            <div
+              className="panel-recessed"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                border: '1px solid var(--border-subtle)',
+                padding: 'var(--space-3)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 'var(--space-2)',
+                  marginBottom: 'var(--space-2)',
+                }}
+              >
+                <span className="telemetry-label">3. Variable State</span>
+                {activeStep.updatedBinding ? (
+                  <span className="badge badge-accent mono">
+                    Updated Binding: {activeStep.updatedBinding}
+                  </span>
+                ) : (
+                  <span className="badge mono">
+                    {activeStep.isHalted ? 'No new binding (Halted)' : 'Bindings Unchanged'}
+                  </span>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+                {activeStep.variables.map((v) => {
+                  const isUpdated = Boolean(v.updated);
+                  const shouldSubdue = activeStep.updatedBinding !== null && !isUpdated;
+                  return (
+                    <div
+                      key={v.name}
+                      data-var-name={v.name}
+                      data-changed={isUpdated ? 'true' : 'false'}
+                      className={isUpdated ? 'axiom-token-arrive' : undefined}
+                      style={{
+                        filter: shouldSubdue ? 'saturate(0.45)' : 'none',
+                        transform: isUpdated ? 'translateY(-1px)' : 'none',
+                        transition: reducedMotion ? 'none' : 'transform 180ms ease, filter 180ms ease',
+                      }}
+                    >
+                      <TypedValueToken
+                        label={v.name}
+                        valueRepr={v.valueRepr}
+                        typeName={v.typeName}
+                        highlight={isUpdated}
+                        badgeText={isUpdated ? 'updated' : undefined}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 4. Progressive Program Output (stdout) */}
+            <div className="panel-recessed" style={{ padding: 'var(--space-3)' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: 'var(--space-2)',
+                }}
+              >
+                <span
+                  className="telemetry-label"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                >
+                  <Terminal size={13} aria-hidden="true" />
+                  <span>4. Program Output (stdout)</span>
+                </span>
+                <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                  {activeStep.stdoutSoFar.length} line{activeStep.stdoutSoFar.length === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="console-pane" aria-live="polite">
+                {activeStep.stdoutSoFar.length > 0 ? (
+                  activeStep.stdoutSoFar.map((line, i) => {
+                    const isNewLine =
+                      activeStep.lens.kind === 'stdout' &&
+                      i === activeStep.stdoutSoFar.length - 1;
+                    return (
+                      <div
+                        key={i}
+                        data-stdout-new={isNewLine ? 'true' : 'false'}
+                        style={
+                          isNewLine
+                            ? {
+                                paddingLeft: '0.45rem',
+                                borderLeft: '3px solid var(--pass)',
+                                backgroundColor: 'var(--pass-soft)',
+                                borderRadius: '2px',
+                                fontWeight: 600,
+                              }
+                            : { color: 'var(--text-muted)' }
+                        }
+                      >
+                        {line}
+                      </div>
+                    );
+                  })
+                ) : (
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    {activeStep.isHalted
+                      ? '(No stdout produced — traceback halted execution before print().)'
+                      : '(No stdout yet — values sit in variables until print(...) runs.)'}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 

@@ -30,9 +30,16 @@ export function PredictionChallenge({
   };
 
   return (
-    <section className="panel panel-accent" aria-labelledby="prediction-heading">
+    <section
+      className="panel"
+      data-activity="explore"
+      aria-labelledby="prediction-heading"
+    >
       <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
-        <span className="badge badge-accent">Predict Before Reveal</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+          <span className="activity-eyebrow">Explore</span>
+          <span className="badge badge-accent">Predict Before Reveal</span>
+        </div>
         <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
           {challenge.objectiveIds.join(' · ')}
         </span>

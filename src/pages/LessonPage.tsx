@@ -401,6 +401,10 @@ export function LessonPage() {
   const nextChapter =
     activeChapterIndex < chapters.length - 1 ? chapters[activeChapterIndex + 1] : null;
 
+  const demonstratedCount = lesson.objectives.filter(
+    (obj) => getEffectiveObjectiveStatus(state.objectives[obj.id]) === 'demonstrated',
+  ).length;
+
   const chapterSidebarContent = (
     <aside
       id="lesson-chapter-sidebar"
@@ -427,7 +431,7 @@ export function LessonPage() {
         </button>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
         <nav aria-label="Lesson chapters" style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
           {chapters.map((ch) => {
             const isCurrent = ch.id === activeChapter?.id;
@@ -469,22 +473,22 @@ export function LessonPage() {
                   {ch.title}
                 </div>
                 <div style={{ fontSize: '0.77rem', color: 'var(--text-muted)', lineHeight: 1.4, marginTop: '0.15rem' }}>
-                  <InlineCodeText text={ch.summary} />
+                  <InlineCodeText text={ch.navSubtitle ?? ch.summary} />
                 </div>
               </button>
             );
           })}
         </nav>
 
-        <div>
-          <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.45rem' }}>
-            Objective Mastery
-          </div>
+        <details className="panel-recessed" style={{ padding: '0.6rem 0.7rem' }}>
+          <summary style={{ cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+            Lesson Objectives ({demonstratedCount}/{lesson.objectives.length} demonstrated)
+          </summary>
           <ul
             style={{
               listStyle: 'none',
               padding: 0,
-              margin: 0,
+              margin: 'var(--space-2) 0 0',
               display: 'flex',
               flexDirection: 'column',
               gap: '0.45rem',
@@ -501,7 +505,15 @@ export function LessonPage() {
                       ? 'badge-accent'
                       : '';
               return (
-                <li key={obj.id} className="panel-recessed" style={{ padding: '0.55rem' }}>
+                <li
+                  key={obj.id}
+                  style={{
+                    padding: '0.5rem',
+                    borderRadius: 'var(--radius-sm)',
+                    backgroundColor: 'var(--bg-surface)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
                   <div
                     style={{
                       display: 'flex',
@@ -520,20 +532,20 @@ export function LessonPage() {
                       {status.replace('_', ' ')}
                     </span>
                   </div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                     <InlineCodeText text={obj.observableSkill} />
                   </div>
                 </li>
               );
             })}
           </ul>
-        </div>
+        </details>
 
-        <div>
-          <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.4rem' }}>
-            {mod.code} Sequence
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.8rem' }}>
+        <details className="panel-recessed" style={{ padding: '0.6rem 0.7rem' }}>
+          <summary style={{ cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+            {mod.code} Sequence ({mod.plannedLessons.length} planned)
+          </summary>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.78rem', marginTop: 'var(--space-2)' }}>
             <Link to={`/learn/${mod.id}/diagnostic`}>{mod.code} Baseline Diagnostic</Link>
             {mod.plannedLessons.map((pl) => (
               <div
@@ -547,7 +559,7 @@ export function LessonPage() {
               </div>
             ))}
           </div>
-        </div>
+        </details>
       </div>
     </aside>
   );

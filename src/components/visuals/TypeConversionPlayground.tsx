@@ -1,9 +1,10 @@
-import React, { useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertOctagon,
   ArrowRight,
   CheckCircle2,
   Play,
+  RotateCw,
   Square,
   Terminal,
   XCircle,
@@ -11,7 +12,10 @@ import {
 import { sharedPythonRuntime } from '@/features/python/pythonRuntime';
 import type { PythonExecutionResult } from '@/features/python/types';
 import { InlineCodeText } from '@/components/common/InlineCodeText';
-import { VisualCanvasFrame } from './primitives/VisualCanvasFrame';
+import {
+  VisualCanvasFrame,
+  usePrefersReducedMotion,
+} from './primitives/VisualCanvasFrame';
 import { TypedValueToken, type PyValueTypeName } from './primitives/TypedValueToken';
 
 export interface TypeConversionPlaygroundProps {
@@ -67,6 +71,8 @@ interface EvaluationOutcome {
 const CURATED_INPUTS: Array<{ literal: string; tag: PyValueTypeName }> = [
   { literal: '"85"', tag: 'str' },
   { literal: '" 84.5 "', tag: 'str' },
+  { literal: '" -12 "', tag: 'str' },
+  { literal: '"+42"', tag: 'str' },
   { literal: '"88%"', tag: 'str' },
   { literal: '"N/A"', tag: 'str' },
   { literal: '"True"', tag: 'str' },
@@ -76,6 +82,235 @@ const CURATED_INPUTS: Array<{ literal: string; tag: PyValueTypeName }> = [
   { literal: 'True', tag: 'bool' },
   { literal: 'None', tag: 'NoneType' },
 ];
+
+export interface ConceptualCharToken {
+  index: number;
+  char: string;
+  displayChar: string;
+  role: 'whitespace' | 'sign' | 'digit' | 'decimal' | 'exponent' | 'underscore' | 'keyword' | 'invalid';
+  status: 'trimmed' | 'valid' | 'error' | 'skipped';
+  note: string;
+}
+
+/**
+ * Conceptual character-by-character breakdown illustrating Python 3.13 string-to-number rules.
+ * Explicitly conceptual: helps learners see why signs/outer spaces pass and why `'%'` or `'.'` in `int()` fails.
+ */
+export function analyzeConversionChars(
+  text: string,
+  mode: 'int' | 'float',
+): {
+  tokens: ConceptualCharToken[];
+  firstErrorIndex: number | null;
+  firstErrorReason: string | null;
+} {
+  const chars = Array.from(text);
+  const tokens: ConceptualCharToken[] = [];
+  let leadCount = 0;
+  while (leadCount < chars.length && /\s/.test(chars[leadCount])) leadCount += 1;
+  let trailStart = chars.length;
+  while (trailStart > leadCount && /\s/.test(chars[trailStart - 1])) trailStart -= 1;
+
+  const trimmed = chars.slice(leadCount, trailStart).join('');
+  const trimmedLower = trimmed.toLowerCase();
+  const isSpecialFloat =
+    mode === 'float' &&
+    ['nan', '+nan', '-nan', 'inf', '+inf', '-inf', 'infinity', '+infinity', '-infinity'].includes(
+      trimmedLower,
+    );
+
+  let seenDot = false;
+  let seenExp = false;
+  let firstErrorIndex: number | null = null;
+  let firstErrorReason: string | null = null;
+
+  for (let i = 0; i < chars.length; i += 1) {
+    const ch = chars[i];
+    const displayChar = ch === ' ' ? '␣' : ch === '\t' ? '\\t' : ch === '\n' ? '\\n' : ch;
+
+    if (i < leadCount || i >= trailStart) {
+      tokens.push({
+        index: i,
+        char: ch,
+        displayChar,
+        role: 'whitespace',
+        status: firstErrorIndex !== null && i >= trailStart ? 'skipped' : 'trimmed',
+        note: 'outer whitespace trimmed',
+      });
+      continue;
+    }
+
+    if (firstErrorIndex !== null) {
+      tokens.push({
+        index: i,
+        char: ch,
+        displayChar,
+        role: 'invalid',
+        status: 'skipped',
+        note: 'unreached after abort',
+      });
+      continue;
+    }
+
+    const rel = i - leadCount;
+    const bodyLen = trailStart - leadCount;
+
+    if (isSpecialFloat) {
+      if ((ch === '+' || ch === '-') && rel === 0) {
+        tokens.push({
+          index: i,
+          char: ch,
+          displayChar,
+          role: 'sign',
+          status: 'valid',
+          note: 'sign',
+        });
+      } else {
+        tokens.push({
+          index: i,
+          char: ch,
+          displayChar,
+          role: 'keyword',
+          status: 'valid',
+          note: 'IEEE-754 token',
+        });
+      }
+      continue;
+    }
+
+    if ((ch === '+' || ch === '-') && rel === 0) {
+      if (bodyLen === 1) {
+        firstErrorIndex = i;
+        firstErrorReason = `Sign '${ch}' has no digits after it.`;
+        tokens.push({
+          index: i,
+          char: ch,
+          displayChar,
+          role: 'sign',
+          status: 'error',
+          note: 'missing digits',
+        });
+      } else {
+        tokens.push({
+          index: i,
+          char: ch,
+          displayChar,
+          role: 'sign',
+          status: 'valid',
+          note: 'leading sign',
+        });
+      }
+      continue;
+    }
+
+    if (/[0-9]/.test(ch)) {
+      tokens.push({
+        index: i,
+        char: ch,
+        displayChar,
+        role: 'digit',
+        status: 'valid',
+        note: 'digit',
+      });
+      continue;
+    }
+
+    if (ch === '_') {
+      const prev = rel > 0 ? chars[i - 1] : '';
+      const next = i + 1 < trailStart ? chars[i + 1] : '';
+      if (/[0-9]/.test(prev) && /[0-9]/.test(next)) {
+        tokens.push({
+          index: i,
+          char: ch,
+          displayChar,
+          role: 'underscore',
+          status: 'valid',
+          note: 'digit separator',
+        });
+      } else {
+        firstErrorIndex = i;
+        firstErrorReason = "Underscore '_' is only allowed between digits.";
+        tokens.push({
+          index: i,
+          char: ch,
+          displayChar,
+          role: 'invalid',
+          status: 'error',
+          note: 'bad separator',
+        });
+      }
+      continue;
+    }
+
+    if (mode === 'float' && ch === '.' && !seenDot && !seenExp) {
+      const prevDigit = rel > 0 && /[0-9]/.test(chars[i - 1]);
+      const nextDigit = i + 1 < trailStart && /[0-9]/.test(chars[i + 1]);
+      if (prevDigit || nextDigit) {
+        seenDot = true;
+        tokens.push({
+          index: i,
+          char: ch,
+          displayChar,
+          role: 'decimal',
+          status: 'valid',
+          note: 'decimal point',
+        });
+        continue;
+      }
+    }
+
+    if (mode === 'float' && (ch === 'e' || ch === 'E') && !seenExp && rel > 0) {
+      const hasMantissaDigit = /[0-9]/.test(trimmed.slice(0, rel));
+      const rest = trimmed.slice(rel + 1);
+      if (hasMantissaDigit && /^[+-]?\d/.test(rest)) {
+        seenExp = true;
+        tokens.push({
+          index: i,
+          char: ch,
+          displayChar,
+          role: 'exponent',
+          status: 'valid',
+          note: 'exponent',
+        });
+        continue;
+      }
+    }
+
+    if (mode === 'float' && (ch === '+' || ch === '-') && rel > 0 && (chars[i - 1] === 'e' || chars[i - 1] === 'E')) {
+      const nextIsDigit = i + 1 < trailStart && /[0-9]/.test(chars[i + 1]);
+      if (nextIsDigit) {
+        tokens.push({
+          index: i,
+          char: ch,
+          displayChar,
+          role: 'sign',
+          status: 'valid',
+          note: 'exp sign',
+        });
+        continue;
+      }
+    }
+
+    firstErrorIndex = i;
+    if (mode === 'int' && ch === '.') {
+      firstErrorReason = "'.' is not valid in int() — use float() for decimals.";
+    } else if (/\s/.test(ch)) {
+      firstErrorReason = 'Internal whitespace between characters is not allowed.';
+    } else {
+      firstErrorReason = `Incompatible character '${ch}' cannot be parsed by ${mode}().`;
+    }
+    tokens.push({
+      index: i,
+      char: ch,
+      displayChar,
+      role: 'invalid',
+      status: 'error',
+      note: 'incompatible',
+    });
+  }
+
+  return { tokens, firstErrorIndex, firstErrorReason };
+}
 
 const OPERATIONS: OperationMeta[] = [
   { id: 'type', label: 'type(x)', exprTemplate: (lit) => `type(${lit}).__name__` },
@@ -782,6 +1017,7 @@ function evaluatePythonOperation(
  */
 export function TypeConversionPlayground({ defaultScenarioId }: TypeConversionPlaygroundProps) {
   const baseId = useId();
+  const reducedMotion = usePrefersReducedMotion();
   const initialOp: OperationId =
     defaultScenarioId === 'compare_9_81'
       ? 'compare_9_81'
@@ -796,6 +1032,8 @@ export function TypeConversionPlayground({ defaultScenarioId }: TypeConversionPl
   const [predictionId, setPredictionId] = useState<string>('');
   const [revealed, setRevealed] = useState(false);
   const [predictError, setPredictError] = useState<string | null>(null);
+  const [scanCursor, setScanCursor] = useState<number>(0);
+  const [scanReplayNonce, setScanReplayNonce] = useState<number>(0);
 
   const [pyResult, setPyResult] = useState<PythonExecutionResult | null>(null);
   const [pyBusy, setPyBusy] = useState(false);
@@ -809,6 +1047,40 @@ export function TypeConversionPlayground({ defaultScenarioId }: TypeConversionPl
     if ('error' in parsed) return null;
     return evaluatePythonOperation(parsed.value, rawInput, operation);
   }, [parsed, rawInput, operation]);
+
+  const charAnalysis = useMemo(() => {
+    if ('error' in parsed || parsed.value.kind !== 'str') return null;
+    if (operation !== 'int' && operation !== 'float') return null;
+    return analyzeConversionChars(parsed.value.value, operation);
+  }, [parsed, operation]);
+
+  const scanTargetIdx = useMemo(() => {
+    if (!charAnalysis) return 0;
+    return charAnalysis.firstErrorIndex !== null
+      ? charAnalysis.firstErrorIndex + 1
+      : charAnalysis.tokens.length;
+  }, [charAnalysis]);
+
+  useEffect(() => {
+    if (!revealed || !charAnalysis) {
+      setScanCursor(0);
+      return;
+    }
+    if (reducedMotion) {
+      setScanCursor(scanTargetIdx);
+      return;
+    }
+    setScanCursor(0);
+    let current = 0;
+    const timer = window.setInterval(() => {
+      current += 1;
+      setScanCursor(current);
+      if (current >= scanTargetIdx) {
+        window.clearInterval(timer);
+      }
+    }, 170);
+    return () => window.clearInterval(timer);
+  }, [revealed, charAnalysis, scanTargetIdx, reducedMotion, scanReplayNonce]);
 
   const activeOpMeta = OPERATIONS.find((o) => o.id === operation) ?? OPERATIONS[0];
 
@@ -955,25 +1227,54 @@ export function TypeConversionPlayground({ defaultScenarioId }: TypeConversionPl
     <VisualCanvasFrame
       testId="type-conversion-playground"
       title="The Type Laboratory"
-      subtitle="Inspect Python 3.13 literal types, native whitespace trimming, explicit conversions, ValueError/TypeError failures, and equality rules."
+      subtitle="See how Python inspects literals, parses characters, rejects invalid symbols with ValueError, and compares types."
       simulationLabel="Deterministic Python 3.13 Rules (Zero eval)"
       accessibleTable={accessibleMatrix}
       accessibleTableSummary="Accessible Reference Table: All Curated Inputs in Python 3"
       accessibleTableDefaultOpen={false}
     >
-      {/* Step 1: Curated & custom literal input */}
-      <div className="panel-recessed">
-        <div className="telemetry-label" style={{ marginBottom: 'var(--space-2)' }}>
-          1. Choose or Type a Python Literal (`x`)
-        </div>
-
+      {/* Compact Unified Controls Bar: Input + Operation */}
+      <div
+        className="panel-recessed"
+        style={{ padding: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}
+      >
         <div
           style={{
             display: 'flex',
             flexWrap: 'wrap',
-            gap: 'var(--space-1)',
-            marginBottom: 'var(--space-3)',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 'var(--space-2)',
           }}
+        >
+          <span className="telemetry-label">1. Input Literal (x)</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
+            <label
+              htmlFor={`${baseId}-custom-literal`}
+              className="mono"
+              style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}
+            >
+              x =
+            </label>
+            <input
+              id={`${baseId}-custom-literal`}
+              type="text"
+              className="text-input mono"
+              style={{ maxWidth: '210px', fontSize: '0.86rem', padding: '0.32rem 0.55rem' }}
+              value={rawInput}
+              onChange={(e) => handleSelectInput(e.target.value)}
+              placeholder='e.g. " 84.5 " or "88%"'
+            />
+            {'value' in parsed ? (
+              <span className="badge">{parsed.value.kind}</span>
+            ) : (
+              <span className="badge badge-fail">Invalid syntax</span>
+            )}
+          </div>
+        </div>
+
+        <div
+          style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}
           role="group"
           aria-label="Curated safe Python literals"
         >
@@ -984,6 +1285,7 @@ export function TypeConversionPlayground({ defaultScenarioId }: TypeConversionPl
                 key={item.literal}
                 type="button"
                 className={`btn btn-sm mono ${isActive ? 'btn-primary' : ''}`}
+                style={{ minHeight: '28px', padding: '0.2rem 0.5rem', fontSize: '0.78rem' }}
                 aria-pressed={isActive}
                 onClick={() => handleSelectInput(item.literal)}
               >
@@ -993,113 +1295,133 @@ export function TypeConversionPlayground({ defaultScenarioId }: TypeConversionPl
           })}
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
-          <label
-            htmlFor={`${baseId}-custom-literal`}
-            className="mono"
-            style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}
-          >
-            x =
-          </label>
-          <input
-            id={`${baseId}-custom-literal`}
-            type="text"
-            className="text-input mono"
-            style={{ maxWidth: '280px', fontSize: '0.88rem' }}
-            value={rawInput}
-            onChange={(e) => handleSelectInput(e.target.value)}
-            placeholder='e.g. " 84.5 " or 85 or True'
-          />
-          {'value' in parsed ? (
-            <span className="badge">Parsed literal type: {parsed.value.kind}</span>
-          ) : (
-            <span className="badge badge-fail">Invalid literal syntax</span>
-          )}
-        </div>
-
         {'error' in parsed && (
-          <p role="alert" style={{ margin: '0.5rem 0 0', fontSize: '0.84rem', color: 'var(--fail)' }}>
+          <p role="alert" style={{ margin: '0.2rem 0 0', fontSize: '0.84rem', color: 'var(--fail)' }}>
             {parsed.error}
           </p>
         )}
-      </div>
 
-      {/* Step 2: Operation selector */}
-      <div className="panel-recessed">
-        <div className="telemetry-label" style={{ marginBottom: 'var(--space-2)' }}>
-          2. Pick an Operation (Arrow keys to switch)
-        </div>
         <div
-          style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}
-          role="tablist"
-          aria-label="Type conversion and comparison operations"
+          style={{
+            borderTop: '1px solid var(--border-subtle)',
+            paddingTop: 'var(--space-2)',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 'var(--space-2)',
+          }}
         >
-          {OPERATIONS.map((op, idx) => {
-            const selected = op.id === operation;
-            return (
-              <button
-                key={op.id}
-                ref={(el) => {
-                  opRefs.current[idx] = el;
-                }}
-                id={`${baseId}-op-${op.id}`}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                aria-controls={`${baseId}-eval-panel`}
-                tabIndex={selected ? 0 : -1}
-                className={`btn btn-sm mono ${selected ? 'btn-primary' : ''}`}
-                onClick={() => handleSelectOp(op.id)}
-                onKeyDown={(e) => handleOpKeyDown(e, idx)}
-              >
-                {op.label}
-              </button>
-            );
-          })}
+          <span className="telemetry-label" style={{ marginRight: '0.2rem' }}>
+            2. Operation:
+          </span>
+          <div
+            style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}
+            role="tablist"
+            aria-label="Type conversion and comparison operations"
+          >
+            {OPERATIONS.map((op, idx) => {
+              const selected = op.id === operation;
+              return (
+                <button
+                  key={op.id}
+                  ref={(el) => {
+                    opRefs.current[idx] = el;
+                  }}
+                  id={`${baseId}-op-${op.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls={`${baseId}-eval-panel`}
+                  tabIndex={selected ? 0 : -1}
+                  className={`btn btn-sm mono ${selected ? 'btn-primary' : ''}`}
+                  style={{ minHeight: '28px', padding: '0.2rem 0.55rem', fontSize: '0.79rem' }}
+                  onClick={() => handleSelectOp(op.id)}
+                  onKeyDown={(e) => handleOpKeyDown(e, idx)}
+                >
+                  {op.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      {/* Visual Transformation Bench: Input TypedValueToken -> [Operation] -> Result / Error */}
+      {/* Primary Visual Stage: Transformation Bench + Conceptual Character Scanner */}
       {'value' in parsed && outcome && (
         <div
+          data-testid="type-lab-scanner"
           className="panel-recessed"
           style={{
             backgroundColor: 'var(--bg-surface)',
-            border: '1px solid var(--border-strong)',
+            border: '1.5px solid var(--border-strong)',
+            padding: 'var(--space-4)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 'var(--space-3)',
           }}
         >
-          <div className="telemetry-label" style={{ marginBottom: 'var(--space-2)' }}>
-            Visual Transformation Bench
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 'var(--space-2)',
+            }}
+          >
+            <span className="telemetry-label">Visual Transformation &amp; Character Inspection</span>
+            {revealed && charAnalysis && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ minHeight: '28px', padding: '0.2rem 0.55rem' }}
+                onClick={() => setScanReplayNonce((n) => n + 1)}
+              >
+                <RotateCw size={12} aria-hidden="true" />
+                <span>Replay Scan</span>
+              </button>
+            )}
           </div>
+
+          {/* Enlarged Input -> Operation -> Output Pipeline */}
           <div
             style={{
               display: 'flex',
               flexWrap: 'wrap',
               alignItems: 'center',
+              justifyContent: 'center',
               gap: 'var(--space-3)',
+              padding: 'var(--space-3)',
+              borderRadius: 'var(--radius-md)',
+              backgroundColor: 'var(--bg-recessed)',
+              border: '1px solid var(--border-subtle)',
             }}
           >
             <TypedValueToken
               label="input x"
               valueRepr={parsed.value.repr}
               typeName={parsed.value.kind}
-              size="md"
+              size="lg"
             />
 
-            <ArrowRight size={16} color="var(--text-muted)" aria-hidden="true" />
+            <ArrowRight size={20} color="var(--text-muted)" aria-hidden="true" />
 
-            <span className="badge badge-accent mono" style={{ fontSize: '0.82rem', padding: '0.3rem 0.65rem' }}>
+            <span
+              className="badge badge-accent mono"
+              style={{ fontSize: '0.95rem', fontWeight: 600, padding: '0.42rem 0.85rem' }}
+            >
               {activeOpMeta.label}
             </span>
 
-            <ArrowRight size={16} color="var(--text-muted)" aria-hidden="true" />
+            <ArrowRight size={20} color="var(--text-muted)" aria-hidden="true" />
 
             {!revealed ? (
               <span
                 className="badge mono"
                 style={{
                   borderStyle: 'dashed',
-                  padding: '0.38rem 0.7rem',
+                  fontSize: '0.88rem',
+                  padding: '0.48rem 0.85rem',
                   color: 'var(--text-muted)',
                 }}
               >
@@ -1107,36 +1429,234 @@ export function TypeConversionPlayground({ defaultScenarioId }: TypeConversionPl
               </span>
             ) : outcome.ok ? (
               outcome.resultTokenType ? (
-                <TypedValueToken
-                  label="result"
-                  valueRepr={outcome.resultRepr}
-                  typeName={outcome.resultTokenType}
-                  size="md"
-                  highlight
-                />
+                <div className="axiom-token-arrive">
+                  <TypedValueToken
+                    label="result"
+                    valueRepr={outcome.resultRepr}
+                    typeName={outcome.resultTokenType}
+                    size="lg"
+                    highlight
+                  />
+                </div>
               ) : (
-                <span className="badge badge-pass mono" style={{ padding: '0.35rem 0.65rem' }}>
+                <span
+                  className="badge badge-pass mono axiom-token-arrive"
+                  style={{ fontSize: '0.92rem', padding: '0.45rem 0.8rem' }}
+                >
                   {outcome.resultRepr}
                 </span>
               )
             ) : (
-              <span className="badge badge-fail mono" style={{ padding: '0.35rem 0.65rem' }}>
-                <AlertOctagon size={13} aria-hidden="true" />
+              <span
+                className="badge badge-fail mono axiom-token-arrive"
+                style={{ fontSize: '0.92rem', fontWeight: 700, padding: '0.45rem 0.85rem' }}
+              >
+                <AlertOctagon size={15} aria-hidden="true" />
                 <span>Raises {outcome.errorName}</span>
               </span>
             )}
           </div>
 
-          {/* Visual interpretation cue after reveal */}
-          {revealed && (
+          {/* Memorable Conceptual Character Scanner (for str -> int/float) */}
+          {charAnalysis && charAnalysis.tokens.length > 0 && (
             <div
               className="panel-recessed"
               style={{
-                marginTop: 'var(--space-3)',
-                padding: '0.6rem 0.85rem',
+                padding: 'var(--space-3)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '0.35rem',
+                gap: 'var(--space-2)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 'var(--space-2)',
+                }}
+              >
+                <span className="mono" style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--accent-primary)' }}>
+                  Conceptual Character Scan · {operation}({parsed.value.repr})
+                </span>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  {!revealed
+                    ? 'Inspect the characters Python must interpret before running Evaluate.'
+                    : outcome.cue.rule}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'stretch',
+                  gap: '0.45rem',
+                  paddingTop: '0.2rem',
+                }}
+                aria-label="Conceptual character validation tiles"
+              >
+                {charAnalysis.tokens.map((tok, idx) => {
+                  const visited = revealed && idx < scanCursor;
+                  const isActiveNow = revealed && idx === scanCursor - 1;
+                  const isError = visited && tok.status === 'error';
+                  const isTrimmed = visited && tok.status === 'trimmed';
+                  const isValid = visited && tok.status === 'valid';
+                  const isSkipped = revealed && tok.status === 'skipped' && scanCursor >= scanTargetIdx;
+
+                  const borderColor = isError
+                    ? 'var(--fail)'
+                    : isValid
+                      ? 'var(--pass)'
+                      : isTrimmed
+                        ? 'var(--border-strong)'
+                        : 'var(--border-subtle)';
+                  const bgColor = isError
+                    ? 'var(--fail-soft)'
+                    : isValid
+                      ? 'var(--pass-soft)'
+                      : isSkipped
+                        ? 'var(--bg-recessed)'
+                        : 'var(--bg-surface)';
+                  const fgColor = isError
+                    ? 'var(--fail)'
+                    : isValid
+                      ? 'var(--pass)'
+                      : isSkipped
+                        ? 'var(--text-muted)'
+                        : 'var(--text-primary)';
+
+                  return (
+                    <div
+                      key={idx}
+                      data-char-index={idx}
+                      data-char-status={visited ? tok.status : isSkipped ? 'skipped' : 'pending'}
+                      className={isActiveNow ? 'axiom-scan-active' : undefined}
+                      style={{
+                        minWidth: '52px',
+                        padding: '0.42rem 0.55rem',
+                        borderRadius: 'var(--radius-sm)',
+                        border: `${isError || isActiveNow ? '2px' : '1.5px'} ${isTrimmed || isSkipped ? 'dashed' : 'solid'} ${borderColor}`,
+                        backgroundColor: bgColor,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '0.18rem',
+                      }}
+                    >
+                      <span
+                        className="mono"
+                        style={{
+                          fontSize: '1.08rem',
+                          fontWeight: 700,
+                          color: fgColor,
+                          lineHeight: 1.2,
+                        }}
+                      >
+                        {tok.displayChar}
+                      </span>
+                      <span
+                        className="mono"
+                        style={{
+                          fontSize: '0.68rem',
+                          fontWeight: 600,
+                          color: isError ? 'var(--fail)' : isValid ? 'var(--pass)' : 'var(--text-muted)',
+                        }}
+                      >
+                        {!visited
+                          ? isSkipped
+                            ? 'skipped'
+                            : `pos ${idx}`
+                          : isError
+                            ? '✗ fail'
+                            : isTrimmed
+                              ? 'trim'
+                              : `✓ ${tok.note === 'digit' ? 'digit' : tok.note}`}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {revealed && charAnalysis.firstErrorReason && scanCursor >= scanTargetIdx && (
+                <div
+                  className="callout callout-fail"
+                  style={{ padding: '0.55rem 0.8rem', marginTop: '0.15rem' }}
+                  role="status"
+                >
+                  <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--fail)' }}>
+                    Aborted at incompatible character {`'${charAnalysis.tokens[charAnalysis.firstErrorIndex ?? 0]?.displayChar}'`}: {charAnalysis.firstErrorReason}
+                  </div>
+                </div>
+              )}
+
+              <p
+                style={{
+                  margin: '0.15rem 0 0',
+                  fontSize: '0.76rem',
+                  color: 'var(--text-muted)',
+                  fontStyle: 'italic',
+                }}
+              >
+                Conceptual representation of character validation — illustrates Python 3.13 rules, not a literal implementation of CPython&apos;s internal parser.
+              </p>
+            </div>
+          )}
+
+          {/* Special Side-by-Side Lens when "9" > "81" vs 9 > 81 is active */}
+          {operation === 'compare_9_81' && (
+            <div
+              className="panel-recessed"
+              style={{
+                padding: 'var(--space-3)',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+                gap: 'var(--space-3)',
+              }}
+            >
+              <div
+                style={{
+                  padding: 'var(--space-2) var(--space-3)',
+                  borderRadius: 'var(--radius-sm)',
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="mono" style={{ fontSize: '0.76rem', color: 'var(--accent-primary)', fontWeight: 600 }}>
+                  Text Comparison: &quot;9&quot; &gt; &quot;81&quot;
+                </div>
+                <div className="mono" style={{ fontSize: '0.94rem', marginTop: '0.25rem' }}>
+                  &apos;9&apos; (#57) &gt; &apos;8&apos; (#56) → <strong>{revealed ? 'True' : '?'}</strong>
+                </div>
+              </div>
+              <div
+                style={{
+                  padding: 'var(--space-2) var(--space-3)',
+                  borderRadius: 'var(--radius-sm)',
+                  backgroundColor: 'var(--bg-surface)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                <div className="mono" style={{ fontSize: '0.76rem', color: 'var(--accent-sage)', fontWeight: 600 }}>
+                  Numeric Comparison: 9 &gt; 81
+                </div>
+                <div className="mono" style={{ fontSize: '0.94rem', marginTop: '0.25rem' }}>
+                  magnitude 9 &gt; 81 → <strong>{revealed ? 'False' : '?'}</strong>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* General Interpretation Cue for non-char-scanner modes */}
+          {revealed && !charAnalysis && (
+            <div
+              className="panel-recessed"
+              style={{
+                padding: '0.55rem 0.8rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.25rem',
               }}
             >
               <div className="mono" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--accent-primary)' }}>
@@ -1145,30 +1665,6 @@ export function TypeConversionPlayground({ defaultScenarioId }: TypeConversionPl
               <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                 {outcome.cue.rule}
               </div>
-              {outcome.cue.highlightChars && outcome.cue.highlightChars.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem', marginTop: '0.15rem' }}>
-                  {outcome.cue.highlightChars.map((ch, i) => {
-                    const isFailChar = outcome.cue.failingIndex === i;
-                    return (
-                      <span
-                        key={i}
-                        className="mono"
-                        style={{
-                          padding: '0.15rem 0.42rem',
-                          borderRadius: 'var(--radius-sm)',
-                          fontSize: '0.8rem',
-                          fontWeight: 600,
-                          border: `1px solid ${isFailChar ? 'var(--fail)' : 'var(--border-subtle)'}`,
-                          backgroundColor: isFailChar ? 'var(--fail-soft)' : 'var(--bg-surface)',
-                          color: isFailChar ? 'var(--fail)' : 'var(--text-primary)',
-                        }}
-                      >
-                        &apos;{ch}&apos;{isFailChar ? ' ✗' : ''}
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
             </div>
           )}
         </div>

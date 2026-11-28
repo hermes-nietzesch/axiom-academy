@@ -17,7 +17,7 @@ export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) 
   const pct = checks.length > 0 ? Math.round((correctCount / checks.length) * 100) : 0;
 
   return (
-    <section className="panel" aria-labelledby="quiz-heading">
+    <section className="panel" data-activity="remember" aria-labelledby="quiz-heading">
       <div
         style={{
           display: 'flex',
@@ -28,7 +28,10 @@ export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) 
         }}
       >
         <div>
-          <span className="badge badge-accent">Retrieval &amp; Misconception Check</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+            <span className="activity-eyebrow">Remember</span>
+            <span className="badge badge-amber">Retrieval &amp; Misconception Check</span>
+          </div>
           <h2 id="quiz-heading" style={{ marginTop: '0.4rem', marginBottom: '0.2rem' }}>
             Concept Verification (5 Objectives)
           </h2>

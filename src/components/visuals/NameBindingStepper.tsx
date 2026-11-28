@@ -434,7 +434,7 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
           obj: created,
           kind: 'arith',
           evalNote: `${left.obj.reprValue} + ${right.obj.reprValue} → ${created.reprValue}`,
-          detail: `Concatenates strings into a new \`str\` object ${created.reprValue}.`,
+          detail: `Concatenates strings into ${created.reprValue} (\`str\`) and binds the name to it.`,
         };
       }
 
@@ -458,7 +458,7 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
         obj: created,
         kind: 'arith',
         evalNote: `${left.obj.reprValue} ${op} ${right.obj.reprValue} → ${created.reprValue}`,
-        detail: `Computes RHS \`${left.obj.reprValue} ${op} ${right.obj.reprValue}\` → new \`${resultType}\` object \`${created.reprValue}\`.`,
+        detail: `Computes RHS \`${left.obj.reprValue} ${op} ${right.obj.reprValue}\` → \`${created.reprValue}\` (\`${resultType}\`), then binds the name to that value.`,
       };
     }
 
@@ -471,7 +471,7 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
         kind: 'alias',
         aliasSource: atom.sourceName,
         evalNote: `${atom.sourceName} → ${atom.obj.reprValue} (${atom.obj.typeName})`,
-        detail: `Attaches label directly to the existing \`${atom.obj.typeName}\` object \`${atom.obj.reprValue}\` currently bound to \`${atom.sourceName}\` (shared reference, no copy).`,
+        detail: `Attaches label directly to the existing \`${atom.obj.typeName}\` value \`${atom.obj.reprValue}\` currently referenced by \`${atom.sourceName}\` (shared reference, no copy).`,
       };
     }
     return {
@@ -479,7 +479,7 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
       obj: atom.obj,
       kind: 'literal',
       evalNote: `${atom.obj.reprValue} (${atom.obj.typeName})`,
-      detail: `Creates a \`${atom.obj.typeName}\` value object \`${atom.obj.reprValue}\` and binds the name to it.`,
+      detail: `Evaluates literal \`${atom.obj.reprValue}\` (\`${atom.obj.typeName}\`) and binds the name to that value.`,
     };
   };
 
@@ -934,25 +934,25 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
     setPyBusy(false);
   };
 
-  // Compute SVG layout coordinates deterministically
+  // Compute enlarged SVG layout coordinates deterministically
   const svgMetrics = useMemo(() => {
     const bindings = activeStep?.afterBindings ?? [];
     const objs = activeStep?.afterObjects ?? [];
     const rowCount = Math.max(bindings.length, objs.length, 1);
-    const rowH = 56;
-    const topPad = 44;
+    const rowH = 68;
+    const topPad = 48;
     const height = topPad + rowCount * rowH + 22;
-    const nameX = 14;
-    const nameW = 164;
-    const objX = 330;
-    const objW = 246;
+    const nameX = 16;
+    const nameW = 178;
+    const objX = 372;
+    const objW = 252;
     const namePosMap = new Map<string, number>();
     bindings.forEach((b, i) => {
-      namePosMap.set(b.name, topPad + i * rowH + 20);
+      namePosMap.set(b.name, topPad + i * rowH + 24);
     });
     const objPosMap = new Map<string, { y: number; obj: PyObj }>();
     objs.forEach((obj, i) => {
-      objPosMap.set(obj.id, { y: topPad + i * rowH + 20, obj });
+      objPosMap.set(obj.id, { y: topPad + i * rowH + 24, obj });
     });
     return { bindings, objs, rowH, topPad, height, nameX, nameW, objX, objW, namePosMap, objPosMap };
   }, [activeStep]);
@@ -1105,7 +1105,7 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
       toolbarExtra={tabBar}
       accessibleTable={accessibleStateTable}
       accessibleTableSummary="Accessible Textual State Table (Variables & Bindings)"
-      accessibleTableDefaultOpen={true}
+      accessibleTableDefaultOpen={false}
     >
       <style>{`
         .axiom-vm-stage {
@@ -1113,13 +1113,13 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
         }
         .axiom-vm-grid {
           display: grid;
-          grid-template-columns: minmax(190px, 0.92fr) minmax(280px, 1.45fr) minmax(200px, 1fr);
+          grid-template-columns: minmax(185px, 0.85fr) minmax(340px, 1.85fr) minmax(195px, 0.95fr);
           gap: var(--space-3);
           align-items: start;
         }
-        @container (max-width: 820px) {
+        @container (max-width: 840px) {
           .axiom-vm-grid {
-            grid-template-columns: minmax(195px, 0.9fr) minmax(0, 1.35fr);
+            grid-template-columns: minmax(190px, 0.85fr) minmax(0, 1.45fr);
           }
           .axiom-vm-explain {
             grid-column: 1 / -1;
@@ -1237,10 +1237,10 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
         {/* 3-Column Editorial Layout: 1) Code  2) SVG Canvas  3) Explanation & Key Insight */}
         <div className="axiom-vm-grid">
           {/* Column 1: Step Through the Code */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
             <div className="panel-recessed" style={{ padding: 'var(--space-2)' }}>
-              <div className="telemetry-label" style={{ padding: '0.2rem 0.45rem 0.4rem' }}>
-                1. Step Through the Code
+              <div className="telemetry-label" style={{ padding: '0.15rem 0.45rem 0.35rem' }}>
+                1. Code
               </div>
               {steps.map((s, idx) => {
                 const isActive = idx === safeIdx;
@@ -1281,54 +1281,10 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
               })}
             </div>
 
-            {/* Predict Next State Before Reveal */}
-            {predictMode && upcomingStep && (
-              <div
-                className="panel-recessed"
-                aria-label={`Predict effect of line ${upcomingStep.lineNumber}`}
-              >
-                <div className="telemetry-label" style={{ marginBottom: '0.35rem' }}>
-                  Predict Next Line (L{upcomingStep.lineNumber}):{' '}
-                  <code>{upcomingStep.statement}</code>
-                </div>
-                <div
-                  className="choice-list"
-                  role="radiogroup"
-                  aria-label="Predicted next state transition"
-                >
-                  {upcomingStep.predictionOptions.map((opt, optIdx) => {
-                    const checked = selectedPredId === opt.id;
-                    const rovingIdx = Math.max(
-                      0,
-                      upcomingStep.predictionOptions.findIndex((o) => o.id === selectedPredId),
-                    );
-                    return (
-                      <button
-                        key={opt.id}
-                        ref={(el) => {
-                          predOptionRefs.current[optIdx] = el;
-                        }}
-                        type="button"
-                        role="radio"
-                        aria-checked={checked}
-                        tabIndex={optIdx === rovingIdx ? 0 : -1}
-                        className={`choice-option ${checked ? 'selected' : ''}`}
-                        style={{ padding: '0.45rem 0.65rem', fontSize: '0.8rem' }}
-                        onClick={() => setSelectedPredId(opt.id)}
-                        onKeyDown={(e) => handlePredKeyDown(e, optIdx)}
-                      >
-                        <span className="mono">{checked ? '●' : '○'}</span>
-                        <span>{opt.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
             {activeFeedback && (
               <div
                 className={`callout ${activeFeedback.correct ? 'callout-note' : 'callout-caution'}`}
+                style={{ padding: 'var(--space-3)' }}
                 aria-live="polite"
               >
                 <div
@@ -1349,32 +1305,45 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
             )}
           </div>
 
-          {/* Column 2: Variable Names -> Value Objects SVG Canvas */}
-          <div className="panel-recessed" style={{ padding: 'var(--space-3)' }}>
+          {/* Column 2: Enlarged Variable Names -> Value Objects SVG Canvas */}
+          <div
+            className="panel-recessed"
+            style={{
+              padding: 'var(--space-4)',
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-strong)',
+            }}
+          >
             <div
               style={{
                 display: 'flex',
                 flexWrap: 'wrap',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                gap: '0.35rem',
+                gap: '0.45rem',
                 marginBottom: 'var(--space-2)',
               }}
             >
-              <span className="telemetry-label">2. Variable Names → Value Objects</span>
+              <span className="telemetry-label">2. Variable Names → Values</span>
               {activeStep?.expressionEvalNote && (
-                <span className="badge badge-accent mono" style={{ fontSize: '0.72rem' }}>
-                  {activeStep.expressionEvalNote}
+                <span
+                  className="badge badge-accent mono"
+                  data-testid="name-binding-rhs-eval"
+                  style={{ fontSize: '0.78rem', fontWeight: 600 }}
+                >
+                  {activeStep.previousObjId
+                    ? `RHS evaluates first: ${activeStep.expressionEvalNote}`
+                    : activeStep.expressionEvalNote}
                 </span>
               )}
             </div>
 
             {activeStep ? (
               <svg
-                viewBox={`0 0 590 ${svgMetrics.height}`}
+                viewBox={`0 0 640 ${svgMetrics.height}`}
                 role="img"
                 aria-label={`Namespace binding diagram at line ${activeStep.lineNumber}`}
-                style={{ width: '100%', height: 'auto', overflow: 'visible' }}
+                style={{ width: '100%', height: 'auto', minHeight: '220px', overflow: 'visible' }}
               >
                 <title>{`Line ${activeStep.lineNumber}: ${activeStep.statement}`}</title>
                 <desc>
@@ -1389,26 +1358,28 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
 
                 <text
                   x={svgMetrics.nameX}
-                  y={22}
+                  y={24}
                   fill="var(--text-muted)"
-                  fontSize="11.5"
+                  fontSize="12"
                   fontFamily="var(--font-mono)"
                   fontWeight="600"
+                  letterSpacing="0.04em"
                 >
                   VARIABLE NAMES
                 </text>
                 <text
                   x={svgMetrics.objX}
-                  y={22}
+                  y={24}
                   fill="var(--text-muted)"
-                  fontSize="11.5"
+                  fontSize="12"
                   fontFamily="var(--font-mono)"
                   fontWeight="600"
+                  letterSpacing="0.04em"
                 >
-                  VALUE OBJECTS
+                  VALUES (TYPED)
                 </text>
 
-                {/* Removed (ghost) arrow when a variable rebinds from an old object to a new one */}
+                {/* Removed (ghost) arrow when a variable rebinds away from an old value */}
                 {activeStep.changedVar &&
                   activeStep.previousObjId &&
                   (() => {
@@ -1426,7 +1397,7 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                         idPrefix={arrowIdPrefix}
                         x1={svgMetrics.nameX + svgMetrics.nameW}
                         y1={nameY}
-                        x2={svgMetrics.objX - 4}
+                        x2={svgMetrics.objX - 5}
                         y2={oldTarget.y}
                         state="removed"
                         reducedMotion={reducedMotion}
@@ -1439,10 +1410,10 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                 {svgMetrics.bindings.map((binding, bIdx) => {
                   const target = svgMetrics.objPosMap.get(binding.objectId);
                   if (!target) return null;
-                  const y1 = svgMetrics.topPad + bIdx * svgMetrics.rowH + 20;
+                  const y1 = svgMetrics.topPad + bIdx * svgMetrics.rowH + 24;
                   const y2 = target.y;
                   const x1 = svgMetrics.nameX + svgMetrics.nameW;
-                  const x2 = svgMetrics.objX - 4;
+                  const x2 = svgMetrics.objX - 5;
                   const isChanged = activeStep.changedVar === binding.name;
                   return (
                     <ReferenceArrowSvg
@@ -1463,23 +1434,27 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                 {svgMetrics.bindings.map((binding, bIdx) => {
                   const y = svgMetrics.topPad + bIdx * svgMetrics.rowH;
                   const isHighlighted = activeStep.changedVar === binding.name;
+                  const hasPriorChange = Boolean(activeStep.changedVar);
                   return (
-                    <g key={`name-${binding.name}`}>
+                    <g
+                      key={`name-${binding.name}`}
+                      opacity={hasPriorChange && !isHighlighted ? 0.86 : 1}
+                    >
                       <rect
                         x={svgMetrics.nameX}
                         y={y}
                         width={svgMetrics.nameW}
-                        height={40}
-                        rx={6}
-                        fill={isHighlighted ? 'var(--accent-soft)' : 'var(--bg-surface)'}
+                        height={48}
+                        rx={8}
+                        fill={isHighlighted ? 'var(--accent-soft)' : 'var(--bg-recessed)'}
                         stroke={isHighlighted ? 'var(--accent-primary)' : 'var(--border-strong)'}
-                        strokeWidth={isHighlighted ? 2 : 1.2}
+                        strokeWidth={isHighlighted ? 2.2 : 1.25}
                       />
                       <text
-                        x={svgMetrics.nameX + 12}
-                        y={y + 24}
+                        x={svgMetrics.nameX + 14}
+                        y={y + 29}
                         fill="var(--text-primary)"
-                        fontSize="13.5"
+                        fontSize="15.5"
                         fontFamily="var(--font-mono)"
                         fontWeight="600"
                       >
@@ -1487,67 +1462,81 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                       </text>
                       {isHighlighted && (
                         <text
-                          x={svgMetrics.nameX + svgMetrics.nameW - 10}
-                          y={y + 24}
+                          x={svgMetrics.nameX + svgMetrics.nameW - 12}
+                          y={y + 28}
                           textAnchor="end"
                           fill="var(--accent-primary)"
-                          fontSize="10.5"
+                          fontSize="11"
                           fontFamily="var(--font-mono)"
-                          fontWeight="600"
+                          fontWeight="700"
                         >
                           {activeStep.previousObjId ? 'rebound' : 'bound'}
                         </text>
                       )}
+                      {!isHighlighted && hasPriorChange && (
+                        <text
+                          x={svgMetrics.nameX + svgMetrics.nameW - 12}
+                          y={y + 28}
+                          textAnchor="end"
+                          fill="var(--text-muted)"
+                          fontSize="10.5"
+                          fontFamily="var(--font-mono)"
+                          fontWeight="500"
+                        >
+                          unchanged
+                        </text>
+                      )}
                       <circle
                         cx={svgMetrics.nameX + svgMetrics.nameW}
-                        cy={y + 20}
-                        r={3.5}
+                        cy={y + 24}
+                        r={4}
                         fill={isHighlighted ? 'var(--accent-primary)' : 'var(--border-strong)'}
                       />
                     </g>
                   );
                 })}
 
-                {/* Right: TypedValueToken-styled Value Objects */}
+                {/* Right: TypedValueToken-styled Value Cards */}
                 {svgMetrics.objs.map((obj, oIdx) => {
                   const y = svgMetrics.topPad + oIdx * svgMetrics.rowH;
                   const refCount = activeStep.afterBindings.filter(
                     (b) => b.objectId === obj.id,
                   ).length;
                   const isOrphaned = refCount === 0;
-                  const isNew = activeStep.createdObjectId === obj.id;
+                  const isNewTarget = activeStep.createdObjectId === obj.id;
+                  const isShared = refCount > 1;
                   const spec = getTypeVisualSpec(obj.typeName);
 
                   return (
-                    <g key={obj.id} opacity={isOrphaned ? 0.58 : 1}>
+                    <g key={obj.id} opacity={isOrphaned ? 0.55 : 1}>
                       <rect
                         x={svgMetrics.objX}
                         y={y}
                         width={svgMetrics.objW}
-                        height={40}
+                        height={48}
                         rx={spec.svgRx}
-                        fill={isNew ? 'var(--accent-soft)' : spec.bgColor}
-                        stroke={isNew ? 'var(--accent-primary)' : spec.borderColor}
+                        fill={isNewTarget ? 'var(--accent-soft)' : spec.bgColor}
+                        stroke={isNewTarget ? 'var(--accent-primary)' : spec.borderColor}
                         strokeDasharray={isOrphaned ? '4 3' : spec.strokeDasharray}
-                        strokeWidth={isNew ? 2 : 1.5}
+                        strokeWidth={isNewTarget ? 2.2 : 1.5}
                       />
                       {/* Type glyph badge */}
                       <rect
-                        x={svgMetrics.objX + 8}
-                        y={y + 9}
-                        width={22}
-                        height={22}
+                        x={svgMetrics.objX + 10}
+                        y={y + 12}
+                        width={24}
+                        height={24}
                         rx={Math.min(spec.svgRx, 6)}
                         fill="var(--bg-surface)"
                         stroke={spec.borderColor}
                         strokeWidth={1}
                       />
                       <text
-                        x={svgMetrics.objX + 19}
-                        y={y + 24}
+                        x={svgMetrics.objX + 22}
+                        y={y + 28}
                         textAnchor="middle"
                         fill={spec.fgColor}
-                        fontSize="11"
+                        fontSize="12"
                         fontFamily="var(--font-mono)"
                         fontWeight="700"
                       >
@@ -1556,27 +1545,31 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
 
                       {/* Value representation */}
                       <text
-                        x={svgMetrics.objX + 38}
-                        y={y + 24.5}
+                        x={svgMetrics.objX + 44}
+                        y={y + 29.5}
                         fill="var(--text-primary)"
-                        fontSize="13.5"
+                        fontSize="16.5"
                         fontFamily="var(--font-mono)"
-                        fontWeight="600"
+                        fontWeight="700"
                       >
                         {obj.reprValue}
                       </text>
 
-                      {/* Explicit type tag */}
+                      {/* Explicit type + sharing / unref tag */}
                       <text
-                        x={svgMetrics.objX + svgMetrics.objW - 10}
-                        y={y + 24}
+                        x={svgMetrics.objX + svgMetrics.objW - 12}
+                        y={y + 28.5}
                         textAnchor="end"
                         fill={isOrphaned ? 'var(--amber)' : spec.fgColor}
-                        fontSize="11"
+                        fontSize="11.5"
                         fontFamily="var(--font-mono)"
                         fontWeight="600"
                       >
-                        {isOrphaned ? `${obj.typeName} · unref` : obj.typeName}
+                        {isOrphaned
+                          ? `${obj.typeName} · unref`
+                          : isShared
+                            ? `${obj.typeName} · ${refCount} names`
+                            : obj.typeName}
                       </text>
                     </g>
                   );
@@ -1630,14 +1623,14 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                   )}
                 </div>
 
-                <div className="panel-recessed">
+                <div className="panel-recessed" style={{ padding: 'var(--space-3)' }}>
                   <div
                     className="telemetry-label"
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       gap: '0.35rem',
-                      marginBottom: '0.3rem',
+                      marginBottom: '0.25rem',
                       color: 'var(--accent-primary)',
                     }}
                   >
@@ -1652,6 +1645,57 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
             )}
           </div>
         </div>
+
+        {/* Predict Next State Before Reveal (placed below the 3-column canvas so diagram keeps generous width) */}
+        {predictMode && upcomingStep && (
+          <div
+            className="panel-recessed"
+            style={{ padding: 'var(--space-3)' }}
+            aria-label={`Predict effect of line ${upcomingStep.lineNumber}`}
+          >
+            <div className="telemetry-label" style={{ marginBottom: '0.4rem' }}>
+              Predict Next Line (L{upcomingStep.lineNumber}):{' '}
+              <code>{upcomingStep.statement}</code>
+            </div>
+            <div
+              className="choice-list"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gap: 'var(--space-2)',
+              }}
+              role="radiogroup"
+              aria-label="Predicted next state transition"
+            >
+              {upcomingStep.predictionOptions.map((opt, optIdx) => {
+                const checked = selectedPredId === opt.id;
+                const rovingIdx = Math.max(
+                  0,
+                  upcomingStep.predictionOptions.findIndex((o) => o.id === selectedPredId),
+                );
+                return (
+                  <button
+                    key={opt.id}
+                    ref={(el) => {
+                      predOptionRefs.current[optIdx] = el;
+                    }}
+                    type="button"
+                    role="radio"
+                    aria-checked={checked}
+                    tabIndex={optIdx === rovingIdx ? 0 : -1}
+                    className={`choice-option ${checked ? 'selected' : ''}`}
+                    style={{ padding: '0.5rem 0.7rem', fontSize: '0.82rem' }}
+                    onClick={() => setSelectedPredId(opt.id)}
+                    onKeyDown={(e) => handlePredKeyDown(e, optIdx)}
+                  >
+                    <span className="mono">{checked ? '●' : '○'}</span>
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Verify in Real Python (Pyodide) */}
         <div

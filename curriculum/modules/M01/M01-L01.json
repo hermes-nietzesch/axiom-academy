@@ -1,9 +1,9 @@
 {
   "moduleId": "M01",
   "lessonId": "M01-L01",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "title": "Mission 01 — Make the machine think in variables",
-  "subtitle": "How Python executes expressions, binds names to typed values, separates = from ==, and converts between text and numbers without silent bugs.",
+  "subtitle": "See why data types change program meaning, how variable names point to values, and how to turn raw text into trustworthy numbers.",
   "prerequisites": ["M01-diagnostic (optional baseline)"],
   "objectives": [
     {
@@ -100,43 +100,43 @@
     {
       "id": "M01-L01-N1",
       "sectionType": "hook",
-      "heading": "1. Source Code, the Interpreter, Output, and Tracebacks",
+      "heading": "1. Why Python Sees Text Differently From Numbers",
       "paragraphs": [
-        "Imagine an automated AI benchmark comparing two synthetic model scores: `\"9\"` and `\"81\"`. If both arrive as raw text strings (`str`) instead of numbers, asking Python `\"9\" > \"81\"` evaluates to `True`, while `9 > 81` evaluates to `False`! Python compares strings character-by-character from left to right (`'9'` comes after `'8'`), without raising any error.",
-        "When you write Python in an editor, that text is your **source code**. Pressing Run hands your code to the **Python interpreter**, which reads statements top-to-bottom, evaluates expressions into values, and prints explicit `print(...)` calls to **standard output (stdout)**. Code sitting quietly in a variable produces zero output until you call `print()`."
+        "Imagine sorting two synthetic model scores, `9` and `81`, that arrived as unparsed text from a log file (`\"9\"` and `\"81\"`). Which is higher? To human eyes, `81` easily beats `9`. Yet asking Python `\"9\" > \"81\"` returns `True`, whereas `9 > 81` returns `False`. When text quotes wrap digits, Python compares character by character from left to right (checking `'9'` against `'8'`), just like ordering words in a dictionary — so it stops at the first character without ever looking at numeric size.",
+        "To solve that reliably, it helps to see how Python reads any script you write. The text in your editor is **source code**. When you press Run, the **Python interpreter** steps through statements top-to-bottom, evaluates expressions into values, and writes only explicit `print(...)` calls to **standard output (`stdout`)**. Values sitting inside variables stay invisible until you ask `print()` to display them."
       ],
       "codeSnippet": {
         "language": "python",
-        "caption": "Running your first print() check: string comparison vs numeric comparison",
+        "caption": "Seeing the difference: comparing text characters vs converted integers",
         "code": "raw_a = \"9\"\nraw_b = \"81\"\nprint(\"As text:\", raw_a > raw_b)\nprint(\"As numbers:\", int(raw_a) > int(raw_b))"
       },
       "callout": {
         "tone": "note",
-        "title": "What a Traceback Means (Introductory View)",
-        "body": "If Python cannot complete a statement — for example, reading a misspelled variable (`NameError`) or calling `int(\"N/A\")` (`ValueError`) — execution halts and prints a **traceback**. Read a traceback from the bottom line up: the last line names the error type and cause, and the line above shows which line of your code failed."
+        "title": "Reading an Error Report (Traceback) From the Bottom Up",
+        "body": "When Python hits something impossible — like a misspelled variable name (`NameError`) or converting non-numeric text with `int(\"N/A\")` (`ValueError`) — it stops immediately and prints a **traceback**. Read from the bottom line up: the bottom line names the exact error type and cause, and the lines above point straight to the failing line in your script."
       }
     },
     {
       "id": "M01-L01-N3",
       "sectionType": "concept",
-      "heading": "2. Name Binding: Names, Values, Aliasing, and RHS-First Rebinding",
+      "heading": "2. How Variable Names Point to Values",
       "paragraphs": [
-        "In Python, a variable is best understood as a **name bound to a typed value**, not a fixed box storing raw bytes. Whenever Python executes `name = expression`, it evaluates the **right-hand side (RHS) first** to obtain a value, and then binds the label on the left-hand side to that value.",
-        "If you write `score = 82`, `original = score`, and then `score = score + 3`, `original = score` attaches `original` to the same immutable value `82` that `score` points to (aliasing). Next, `score + 3` evaluates to `85`, and `score` is rebound to `85` while `original` remains bound to `82`. Reason about immutable values and name bindings directly — Python's language guarantees concern observable values, not CPython internal memory addresses (`id()`) or assuming every expression creates a guaranteed fresh allocation. (Mutable containers such as lists are covered in a later lesson.)"
+        "Suppose you record a starting score (`score = 82`), save a backup (`original = score`), and then add bonus points (`score = score + 3`). If variables worked like sealed boxes where writing `original = score` copied `82` into a separate compartment, you might wonder whether updating `score` could accidentally alter `original` too — or vice versa.",
+        "Instead, picture Python variables as **sticky labels (names)** attached to typed values rather than boxes holding raw bytes. In formal terms, Python performs **RHS-first evaluation** and **name binding**: on any assignment `name = expression`, Python finishes computing the **right-hand side (`RHS`)** first, then attaches the left-hand label to that resulting value. Setting `original = score` attaches a second name to the same immutable value `82` (**aliasing**). Then `score = score + 3` computes `85` first and moves only the `score` label to `85`, leaving `original` calmly attached to `82`. Reason about observable values and bindings directly rather than CPython internal addresses (`id()`) or assuming every expression creates a fresh allocation."
       ],
       "codeSnippet": {
         "language": "python",
-        "caption": "RHS evaluates first; rebinding score leaves original untouched",
+        "caption": "Right-hand side evaluates first; rebinding score leaves original unchanged",
         "code": "score = 82\noriginal = score\nscore = score + 3\nprint(original, score)"
       }
     },
     {
       "id": "M01-L01-N2",
       "sectionType": "concept",
-      "heading": "3. Core Types and Literals (int, float, str, bool, None)",
+      "heading": "3. Five Building-Block Value Types",
       "paragraphs": [
-        "Every value in Python carries an explicit runtime **type**. Five foundational types appear in nearly every script: `int` (exact whole numbers like `85`), `float` (decimal / floating-point numbers like `84.5`), `str` (text enclosed in quotes like `\"85\"`), `bool` (logical `True` or `False`), and `None` (`NoneType`), which represents the intentional absence of a value rather than `0` or `\"\"`.",
-        "Notice the difference between a **literal** in your source code and the **value** it produces: `\"85\"` (quoted) is a `str` literal, whereas `85` (unquoted) is an `int` literal. Calling `type(x)` or `type(x).__name__` lets you inspect the runtime type of any value."
+        "Every problem you model in Python — whether counting test runs, tracking percentages, handling raw log text, recording pass/fail flags, or marking missing readings — needs a clear way to separate kinds of data so Python does not confuse `\"85\"` (text) with `85` (number).",
+        "Intuitively, each value in Python carries an explicit runtime **type** tag. Five foundational types cover nearly every early script: `int` (exact whole numbers like `85`), `float` (decimal numbers like `84.5`), `str` (quoted text like `\"85\"`), `bool` (logical `True` or `False`), and `None` (`NoneType`), which marks the intentional absence of a value instead of faking a `0` or `\"\"`. Notice the difference between a **literal** in your code and the **value** it produces: quotes (`\"85\"`) build a `str`, whereas unquoted `85` builds an `int`, and `type(x).__name__` reveals the exact type at runtime."
       ],
       "codeSnippet": {
         "language": "python",
@@ -147,11 +147,11 @@
     {
       "id": "M01-L01-N4",
       "sectionType": "pitfall",
-      "heading": "4. = vs ==, Conversions, Division (/ vs //), and Float Approximation",
+      "heading": "4. Equality Checks, Conversions, Division, and Float Limits",
       "paragraphs": [
-        "**Assignment (`=`) vs Equality (`==`):** `=` is a statement that binds a name; `==` is an expression that tests value equality and returns a `bool`. Python never auto-converts strings to numbers for `==`: `\"85\" == 85` is `False`. However, Python compares `int` and `float` numerically across types, so `85 == 85.0` is `True`.",
-        "**Explicit Conversions (`int()`, `float()`, `str()`):** Both `int(\" 82 \")` and `float(\" 84.5 \")` handle surrounding whitespace natively — you do NOT need `.strip()` just to parse padded numeric text. By contrast, non-numeric characters like `int(\"88%\")` or `int(\"82.5\")` or `float(\"N/A\")` raise a `ValueError` immediately (defensive `try`/`except` recovery is taught in a dedicated later lesson). Also watch the `bool(text)` trap: `bool(\"False\")` is `True` because `bool(s)` only checks whether a string is non-empty! Never silently map arbitrary words like `\"yes\"` or `\"maybe\"` to `False`; validate explicit allowed tokens when parsing boolean text later.",
-        "**Division & Float Preview:** True division `/` always returns a `float` (e.g., `10 / 2 == 5.0`), whereas floor division `//` returns an `int` when both operands are `int` (`7 // 2 == 3`) and preserves `float` if either operand is a `float` (`7.0 // 2 == 3.0`). Finally, binary floats approximate many base-10 decimals: `0.1 + 0.2` evaluates to `0.30000000000000004`, so `0.1 + 0.2 == 0.3` is `False`."
+        "**Assigning (`=`) vs Comparing (`==`):** Because `=` already means 'attach this name to a value', Python uses double equals `==` to ask 'do these two values represent the same thing?' and returns a `bool`. Thanks to **strong typing**, Python never silently guesses conversions across text and numbers: `\"85\" == 85` is `False`, whereas numeric `int` and `float` compare by mathematical value (`85 == 85.0` is `True`).",
+        "**Converting Text Safely (`int()`, `float()`, `str()`):** Real inputs often arrive with extra padding spaces like `\" 82 \"` or `\" 84.5 \"`. Both `int()` and `float()` trim surrounding whitespace natively without needing `.strip()`. However, if Python hits an incompatible symbol like `'%'` in `int(\"88%\")`, a decimal inside `int(\"82.5\")`, or text like `float(\"N/A\")`, it stops loudly with a `ValueError` rather than guessing (defensive `try`/`except` recovery comes in a dedicated later lesson). Also watch the **`bool(str)` trap**: `bool(\"False\")` evaluates to `True` because `bool()` only checks whether a string is non-empty, never its English meaning!",
+        "**Division (`/` vs `//`) & Float Approximation:** Standard division `/` always produces a `float` (so `10 / 2 == 5.0`), whereas floor division `//` yields an `int` for two ints (`7 // 2 == 3`) and preserves `float` if either operand is a `float` (`7.0 // 2 == 3.0`). Finally, binary floats approximate many base-10 decimals: `0.1 + 0.2` computes `0.30000000000000004`, making `0.1 + 0.2 == 0.3` return `False`."
       ],
       "codeSnippet": {
         "language": "python",
@@ -1098,7 +1098,8 @@
       "number": 1,
       "title": "The Machine's Language",
       "shortLabel": "Machine's Language",
-      "summary": "See why `\"9\" > \"81\"` evaluates to `True`, how the Python interpreter runs code top-to-bottom into `stdout`, and how to read a traceback from the bottom line up.",
+      "navSubtitle": "Why can \"9\" > \"81\" be True?",
+      "summary": "See why wrapped digits behave like text instead of numbers, how Python steps top-to-bottom, and how to read a traceback when code halts.",
       "estimatedMinutes": 10,
       "objectiveIds": ["M01.L01.OBJ2", "M01.L01.OBJ4"],
       "blockIds": [
@@ -1122,7 +1123,8 @@
       "number": 2,
       "title": "Inside Variables",
       "shortLabel": "Inside Variables",
-      "summary": "Build the exact mental model of names bound to typed values, RHS-first evaluation, aliasing (`original = score`), and rebinding (`score = score + 3`).",
+      "navSubtitle": "What really happens when you change a variable?",
+      "summary": "See how names attach to values, why assigning `original = score` shares a value, and why updating `score` leaves `original` unchanged.",
       "estimatedMinutes": 12,
       "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ3"],
       "blockIds": [
@@ -1144,7 +1146,8 @@
       "number": 3,
       "title": "The Type Laboratory",
       "shortLabel": "Type Laboratory",
-      "summary": "Explore `int`, `float`, `str`, `bool`, and `None`; test native whitespace parsing, `ValueError` boundaries, `=` vs `==`, `/` vs `//`, `0.1 + 0.2`, and the `bool(str)` trap.",
+      "navSubtitle": "How do text, numbers, and conversions behave?",
+      "summary": "Test Python's core value types, watch how `int()` and `float()` accept padded text or raise `ValueError`, and compare `=` with `==`.",
       "estimatedMinutes": 13,
       "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ5"],
       "blockIds": [
@@ -1166,7 +1169,8 @@
       "number": 4,
       "title": "Your First Engineering Task",
       "shortLabel": "Engineering Task",
-      "summary": "Move from progressively faded fill-in scaffolds to an independent top-level Pyodide lab normalizing synthetic evaluation scores.",
+      "navSubtitle": "Build and test your first score normalizer.",
+      "summary": "Step from fill-in checkpoints to writing and verifying your own score-normalization script in real Python.",
       "estimatedMinutes": 12,
       "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ3", "M01.L01.OBJ5"],
       "blockIds": [
@@ -1188,7 +1192,8 @@
       "number": 5,
       "title": "Mission Debrief",
       "shortLabel": "Mission Debrief",
-      "summary": "Prove cross-domain transfer in Lab 2, lock in diagnostic misconception checks, write your own trace explanations, and plan spaced review.",
+      "navSubtitle": "Apply what you learned and lock in recall.",
+      "summary": "Transfer your skills to a new shipping-weight problem, check tricky misconceptions, explain key traces, and plan spaced review.",
       "estimatedMinutes": 13,
       "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ3", "M01.L01.OBJ4", "M01.L01.OBJ5"],
       "blockIds": [

@@ -224,12 +224,19 @@ header .mobile-menu-btn {
 
 .lesson-focus-canvas {
   width: 100%;
-  max-width: min(100%, 74ch);
+  max-width: min(100%, 1040px);
   margin: 0 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
+}
+
+.lesson-focus-canvas > header,
+.lesson-focus-canvas > section {
+  width: 100%;
+  max-width: min(100%, 74ch);
+  margin-inline: auto;
 }
 
 .lesson-drawer,
