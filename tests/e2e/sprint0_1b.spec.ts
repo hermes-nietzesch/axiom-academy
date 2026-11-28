@@ -42,9 +42,10 @@ test.describe('AXIOM Sprint 0.1B — Instruments, Focus/Workbench, Benchmarks & 
     });
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    // 1. Mission Control SVG prerequisite map + 5-capability mastery summary
+    // 1. Mission Control SVG prerequisite map + Light #F8F6F1 initial default + 5-capability mastery summary
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await setTheme(page, 'dark');
 
     const missionMapSvg = page.locator('svg.mission-svg-overlay');
@@ -101,7 +102,7 @@ test.describe('AXIOM Sprint 0.1B — Instruments, Focus/Workbench, Benchmarks & 
 
     // Mobile 390px & 360px: drawers collapsed by default, hook visible immediately below compact header
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('button', { name: 'Curriculum' })).toHaveAttribute(
+    await expect(page.getByRole('button', { name: 'Chapters' })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
@@ -135,9 +136,12 @@ test.describe('AXIOM Sprint 0.1B — Instruments, Focus/Workbench, Benchmarks & 
       path: path.join(SCREENSHOT_DIR, 'mobile-360-dark-mission-control.png'),
     });
 
-    // Return to desktop 1440px Lesson 01
+    // Return to desktop 1440px Lesson 01 and navigate to Chapter 2 (Inside Variables)
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/learn/M01/M01-L01');
+    const stepperNav = page.getByRole('navigation', { name: 'Chapter progress' });
+    await stepperNav.getByRole('button', { name: /2\.\s*Inside Variables/i }).click();
+    await expect(page.getByRole('heading', { name: 'Inside Variables' })).toBeVisible();
 
     // 3. Interactive Instrument A: NameBindingStepper (predict, step, back, reset, edit literal, Verify in Real Python)
     const instA = page.getByTestId('name-binding-stepper');
@@ -189,7 +193,9 @@ test.describe('AXIOM Sprint 0.1B — Instruments, Focus/Workbench, Benchmarks & 
     await expect(instA.locator('.console-pane')).toContainText('90 93 False', { timeout: 45_000 });
     const coldWallMs = Math.round(performance.now() - coldStart);
 
-    // 4. Interactive Instrument B: TypeConversionPlayground (literal, predict, evaluate, Run in Pyodide - WARM!)
+    // 4. Navigate to Chapter 3 (Type Laboratory) for Interactive Instrument B: TypeConversionPlayground
+    await stepperNav.getByRole('button', { name: /3\.\s*Type Laboratory/i }).click();
+    await expect(page.getByRole('heading', { name: 'The Type Laboratory', exact: true })).toBeVisible();
     const instB = page.getByTestId('type-conversion-playground');
     await instB.scrollIntoViewIfNeeded();
 
@@ -219,7 +225,9 @@ test.describe('AXIOM Sprint 0.1B — Instruments, Focus/Workbench, Benchmarks & 
       path: path.join(SCREENSHOT_DIR, 'desktop-1440-dark-instrument-b.png'),
     });
 
-    // 5. Guided Scaffold screenshot + UnderstandingCheck verification
+    // 5. Navigate to Chapter 4 (Engineering Task) for Guided Scaffold, then Chapter 5 (Mission Debrief) for UnderstandingCheck
+    await stepperNav.getByRole('button', { name: /4\.\s*Engineering Task/i }).click();
+    await expect(page.getByRole('heading', { name: 'Your First Engineering Task' })).toBeVisible();
     const guidedBlock = page.locator('[data-block-type="guided_scaffold"]').first();
     await guidedBlock.scrollIntoViewIfNeeded();
     await guidedBlock.getByRole('button', { name: /Reveal Next Checkpoint/i }).click();
@@ -227,6 +235,8 @@ test.describe('AXIOM Sprint 0.1B — Instruments, Focus/Workbench, Benchmarks & 
       path: path.join(SCREENSHOT_DIR, 'desktop-1440-dark-guided-scaffold.png'),
     });
 
+    await stepperNav.getByRole('button', { name: /5\.\s*Mission Debrief/i }).click();
+    await expect(page.getByRole('heading', { name: 'Mission Debrief' })).toBeVisible();
     const understandingCheck = page.getByTestId('understanding-check').first();
     await understandingCheck.scrollIntoViewIfNeeded();
     await understandingCheck.getByLabel(/Short Trace/i).fill('50 60');
@@ -271,10 +281,13 @@ test.describe('AXIOM Sprint 0.1B — Instruments, Focus/Workbench, Benchmarks & 
       'Workbench preservation note: float() ignores spaces.',
     );
 
-    // Switch back to Focus Mode and confirm scroll/mode restored cleanly
+    // Switch back to Focus Mode and navigate to Chapter 4 for Lab 1
     await page.getByRole('button', { name: 'Focus Mode' }).click();
     await expect(page.locator('.lesson-focus-canvas')).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('axiom_lesson_view_mode'))).toBe('focus');
+
+    await stepperNav.getByRole('button', { name: /4\.\s*Engineering Task/i }).click();
+    await expect(page.getByRole('heading', { name: 'Your First Engineering Task' })).toBeVisible();
 
     // 7. Top-level Lab 1 (Independent Assessment Mode): starter fails, top-level solution passes 6/6
     const lab1Block = page.locator('#M01-L01-B-LAB1');

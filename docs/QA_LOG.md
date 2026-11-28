@@ -1,7 +1,23 @@
 # AXIOM Sprint 0 & Sprint 0.1 Quality Assurance Log
 
 **Branch:** `feat/sprint-0-platform-foundation`  
-**Audit Dates:** 2026-11-28 (Sprint 0 -> Sprint 0.1A -> Sprint 0.1B)
+**Audit Dates:** 2026-11-28 (Sprint 0 -> Sprint 0.1A -> Sprint 0.1B -> Sprint 0.1C)
+
+---
+
+## Sprint 0.1C Verification Summary (Final Gate)
+
+| Check | Command | Result | Scope & Observed Output |
+|---|---|---|---|
+| TypeScript check | `npm run typecheck` | **PASS** (0 errors) | `tsc --noEmit` across `src/`, `curriculum/`, `tests/` |
+| Unit & Node-Pyodide tests | `npm run test` | **PASS** (7 files, 43 tests in `25.46s`) | `securityAndSecrets` (3), `examBrief` (3), `curriculum` (10 — includes 5-chapter `M01-L01`, `resolveLessonChapters` fallback, and chapter validator rejection tests), `progressAndReview` (5), `pythonRuntime` (8 — includes `downloadProgress` lifecycle and `retryInit()` recovery), `blockReuse` (4 — async Suspense `findByTestId` + multi-chapter synthetic `M02-L01` `resolveLessonChapters`/`BlockRenderer` `blockIds` reuse), `pythonExamples` (10 under Node `pyodide@0.29.5`) |
+| Production build | `npm run build` | **PASS** (`1.32s`) | `copy-pyodide.mjs` verified 5 self-hosted Pyodide `v0.29.5` assets; `tsc --noEmit && vite build` bundled 2,326 modules (`index-*.js` `554.93 kB` / `164.21 kB` gzip; `PythonLabWorkspace-*.js` `485.52 kB`; `LessonPage-*.js` `62.63 kB`; 5 lazy visualizer chunks `10.24–31.87 kB`; 99 self-hosted `@fontsource` `.woff`/`.woff2` files totaling `1,272,544` bytes; 0 external font links) |
+| Playwright E2E + Axe | `npm run test:e2e` | **PASS** (7/7 tests in `2.1m`) | `sprint0.spec.ts` (3: `52.3s`, `49.6s`, `2.4s`), `sprint0_1b.spec.ts` (1: `57.8s`), `sprint0_1c.spec.ts` (3: `1.2m`, `9.0s`, `39.0s`). Verified Light `#F8F6F1` default & Dark `#15191E` parity, 0 external Google Fonts requests, 5-chapter Focus Mode + persistence, Focus <-> Workbench draft sync, Illustrations A/B/C + real Pyodide (`10,220 ms` cold / `363 ms` warm), interrupted-network `pyodide.asm.wasm` `Retry Runtime Init` recovery, `data-reduced-motion="true"`, keyboard-only navigation, `360/390/768/1440` zero overflow, `@axe-core/playwright` WCAG 2.2 AA (`0` serious/critical violations across 9 routes × 2 themes + all 5 chapters), 14 curated PNGs (`docs/screenshots/sprint-0-1c/`), and 3 `.webm` recordings (`docs/recordings/sprint-0-1c/`) |
+
+### Sprint 0.1C Defects Caught & Resolved During Verification
+1. **`ProgressContext.tsx` (`saveLabCode`) & `PythonLabWorkspace.tsx`:** `saveLabCode` passed the edited `code` as `fallbackCode` to `ensureLabRecord`, causing `(current.currentCode ?? current.latestCode) === code` to short-circuit on the first edit of an unseen lab. Fixed by `coordinator` (`ProgressContext.tsx`) plus `flushPendingSaves()` on unmount (`PythonLabWorkspace.tsx`) and `activeLabIndex` sync (`LessonPage.tsx`) by `editorial-ui-eng`.
+2. **`VisualCanvasFrame.tsx` WCAG 2.2 AA `target-size`:** Interactive step progress dot buttons (`22px × 9px` / `9px × 9px`) were below `24×24px`. Fixed by `visuals-eng` using `24×24px` transparent `<button>` targets wrapping inner `<span aria-hidden="true">` pills, plus `var(--text-primary)` line/badge contrast updates.
+3. **`tokens.css` WCAG 2.2 AA `color-contrast`:** Light `.badge-amber` (`#8F5A12` on `--amber-soft`) and Dark `.badge-accent` (`#D18B6A` on `--accent-soft`) fell slightly below `4.5:1`. Fixed by `design-system-eng` (Light `--amber` `#7D4D0B`, Dark `--accent-primary` `#DFA082`, Dark `--fail` `#EB989B`).
 
 ---
 

@@ -7,6 +7,7 @@ import type {
   InstructionalBlock,
   LabDefinition,
   LabVariant,
+  LessonChapter,
   LessonPack,
   MisconceptionCheck,
   MisconceptionCheckVariant,
@@ -18,7 +19,7 @@ import type {
 import type { z } from 'zod';
 
 export type CurriculumObjective = z.infer<typeof ObjectiveSchema>;
-export type { InstructionalBlock, UnderstandingCheck };
+export type { InstructionalBlock, LessonChapter, UnderstandingCheck };
 
 export const CURRICULUM_CATALOG = rawCatalog as CurriculumCatalog;
 export const M01_L01 = rawM01L01 as LessonPack;
@@ -229,4 +230,243 @@ export function getResolvedQuizVariant(
     explanation: check.explanation,
     contentVersion: check.contentVersion ?? '0.1.0',
   };
+}
+
+interface ChapterBlockStub {
+  id: string;
+  type: InstructionalBlock['type'];
+  objectiveIds: string[];
+}
+
+function collectStubObjectiveIds(block: InstructionalBlock, lesson: LessonPack): string[] {
+  switch (block.type) {
+    case 'objective_card':
+      return block.objectivesRef;
+    case 'prediction_commit':
+      return lesson.predictionChallenge.objectiveIds;
+    case 'mechanism_stepper':
+    case 'editable_experiment':
+      return block.objectiveIds;
+    case 'guided_scaffold':
+      return (
+        lesson.guidedPractice.find((g) => g.id === block.practiceId)?.objectiveIds ?? []
+      );
+    case 'independent_lab':
+      return (
+        lesson.independentExercise.find((l) => l.id === block.labId)?.objectiveIds ?? []
+      );
+    case 'retrieval_prompt':
+      return [block.objectiveId];
+    case 'misconception_check': {
+      const checkIdSet = new Set(block.checkIds);
+      return lesson.misconceptionChecks
+        .filter((c) => checkIdSet.has(c.id))
+        .map((c) => c.objectiveId);
+    }
+    case 'transfer_problem':
+      return (
+        lesson.independentExercise.find((l) => l.id === lesson.transferChallenge.linkedLabId)
+          ?.objectiveIds ?? []
+      );
+    case 'mission_hook':
+    case 'worked_example':
+    case 'quick_reference':
+      return [];
+  }
+}
+
+function buildBlockStubs(lesson: LessonPack): ChapterBlockStub[] {
+  if (Array.isArray(lesson.blocks) && lesson.blocks.length > 0) {
+    return lesson.blocks.map((block) => ({
+      id: block.id,
+      type: block.type,
+      objectiveIds: collectStubObjectiveIds(block, lesson),
+    }));
+  }
+
+  const stubs: ChapterBlockStub[] = [
+    {
+      id: `${lesson.lessonId}-BLK-HOOK`,
+      type: 'mission_hook',
+      objectiveIds: [],
+    },
+    {
+      id: `${lesson.lessonId}-BLK-OBJ`,
+      type: 'objective_card',
+      objectiveIds: lesson.objectives.map((o) => o.id),
+    },
+    {
+      id: `${lesson.lessonId}-BLK-PRED`,
+      type: 'prediction_commit',
+      objectiveIds: lesson.predictionChallenge.objectiveIds,
+    },
+  ];
+
+  for (const vis of lesson.visualBlocks) {
+    stubs.push({
+      id: vis.id,
+      type: 'mechanism_stepper',
+      objectiveIds: vis.objectiveIds,
+    });
+  }
+
+  stubs.push({
+    id: lesson.workedExample.id,
+    type: 'worked_example',
+    objectiveIds: [],
+  });
+
+  for (const gp of lesson.guidedPractice) {
+    stubs.push({
+      id: gp.id,
+      type: 'guided_scaffold',
+      objectiveIds: gp.objectiveIds,
+    });
+  }
+
+  for (const lab of lesson.independentExercise) {
+    stubs.push({
+      id: `${lesson.lessonId}-BLK-${lab.id}`,
+      type: 'independent_lab',
+      objectiveIds: lab.objectiveIds,
+    });
+  }
+
+  stubs.push({
+    id: `${lesson.lessonId}-BLK-QUIZ`,
+    type: 'misconception_check',
+    objectiveIds: lesson.misconceptionChecks.map((c) => c.objectiveId),
+  });
+
+  for (const uc of lesson.understandingChecks ?? []) {
+    stubs.push({
+      id: uc.id,
+      type: 'retrieval_prompt',
+      objectiveIds: [uc.objectiveId],
+    });
+  }
+
+  stubs.push({
+    id: lesson.transferChallenge.id,
+    type: 'transfer_problem',
+    objectiveIds:
+      lesson.independentExercise.find((l) => l.id === lesson.transferChallenge.linkedLabId)
+        ?.objectiveIds ?? [],
+  });
+
+  stubs.push({
+    id: `${lesson.lessonId}-BLK-REF`,
+    type: 'quick_reference',
+    objectiveIds: lesson.objectives.map((o) => o.id),
+  });
+
+  return stubs;
+}
+
+/**
+ * Returns explicit lesson chapters when present, or synthesizes a clean
+ * fallback chapter sequence grouping existing blocks so any future module
+ * renders cleanly without Lesson-01-specific assumptions.
+ */
+export function resolveLessonChapters(lesson: LessonPack): LessonChapter[] {
+  if (Array.isArray(lesson.chapters) && lesson.chapters.length > 0) {
+    return lesson.chapters;
+  }
+
+  const stubs = buildBlockStubs(lesson);
+  const transferLabId = lesson.transferChallenge.linkedLabId;
+  const transferLabBlockIds = new Set(
+    lesson.blocks
+      ? lesson.blocks
+          .filter((b) => b.type === 'independent_lab' && b.labId === transferLabId)
+          .map((b) => b.id)
+      : [`${lesson.lessonId}-BLK-${transferLabId}`],
+  );
+
+  const groups: Array<{
+    id: string;
+    title: string;
+    shortLabel: string;
+    summary: string;
+    blocks: ChapterBlockStub[];
+  }> = [
+    {
+      id: `${lesson.lessonId}-ch1-orientation`,
+      title: 'Orientation & Prediction',
+      shortLabel: 'Orientation',
+      summary: lesson.subtitle,
+      blocks: stubs.filter(
+        (b) =>
+          b.type === 'mission_hook' ||
+          b.type === 'objective_card' ||
+          b.type === 'prediction_commit',
+      ),
+    },
+    {
+      id: `${lesson.lessonId}-ch2-mechanisms`,
+      title: 'Core Mechanisms & Worked Walkthrough',
+      shortLabel: 'Mechanisms',
+      summary: 'Explore the interactive visual instruments, sandbox presets, and worked example.',
+      blocks: stubs.filter(
+        (b) =>
+          b.type === 'mechanism_stepper' ||
+          b.type === 'editable_experiment' ||
+          b.type === 'worked_example',
+      ),
+    },
+    {
+      id: `${lesson.lessonId}-ch3-practice`,
+      title: 'Guided & Independent Practice',
+      shortLabel: 'Practice',
+      summary: 'Apply the concepts through progressively faded scaffolds and deterministic labs.',
+      blocks: stubs.filter(
+        (b) =>
+          b.type === 'guided_scaffold' ||
+          (b.type === 'independent_lab' && !transferLabBlockIds.has(b.id)),
+      ),
+    },
+    {
+      id: `${lesson.lessonId}-ch4-debrief`,
+      title: 'Transfer, Verification & Debrief',
+      shortLabel: 'Debrief',
+      summary: 'Complete the transfer challenge, diagnostic checks, understanding trace, and quick reference.',
+      blocks: stubs.filter(
+        (b) =>
+          b.type === 'transfer_problem' ||
+          transferLabBlockIds.has(b.id) ||
+          b.type === 'misconception_check' ||
+          b.type === 'retrieval_prompt' ||
+          b.type === 'quick_reference',
+      ),
+    },
+  ];
+
+  const nonEmpty = groups.filter((g) => g.blocks.length > 0);
+  const totalStubCount = Math.max(1, nonEmpty.reduce((acc, g) => acc + g.blocks.length, 0));
+  const allObjectiveIds = lesson.objectives.map((o) => o.id);
+
+  return nonEmpty.map((group, idx) => {
+    const objSet = new Set<string>();
+    for (const b of group.blocks) {
+      for (const objId of b.objectiveIds) {
+        objSet.add(objId);
+      }
+    }
+    const objectiveIds = objSet.size > 0 ? Array.from(objSet) : allObjectiveIds;
+    const proportionalMinutes = Math.max(
+      1,
+      Math.round((lesson.estimateMinutes * group.blocks.length) / totalStubCount),
+    );
+
+    return {
+      id: group.id,
+      number: idx + 1,
+      title: group.title,
+      shortLabel: group.shortLabel,
+      summary: group.summary,
+      estimatedMinutes: proportionalMinutes,
+      objectiveIds,
+      blockIds: group.blocks.map((b) => b.id),
+    };
+  });
 }

@@ -1,11 +1,10 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Edit3,
+  Lightbulb,
   Play,
-  RotateCcw,
   Square,
   Terminal,
   XCircle,
@@ -13,16 +12,23 @@ import {
 import { sharedPythonRuntime } from '@/features/python/pythonRuntime';
 import type { PythonExecutionResult } from '@/features/python/types';
 import { InlineCodeText } from '@/components/common/InlineCodeText';
+import {
+  VisualCanvasFrame,
+  usePrefersReducedMotion,
+} from './primitives/VisualCanvasFrame';
+import { getTypeVisualSpec, type PyValueTypeName } from './primitives/TypedValueToken';
+import {
+  ReferenceArrowDefs,
+  ReferenceArrowSvg,
+} from './primitives/ReferenceArrowSvg';
 
 export interface NameBindingStepperProps {
   defaultScenarioId?: string;
 }
 
-type PyTypeName = 'int' | 'float' | 'str' | 'bool' | 'NoneType';
-
 interface PyObj {
   id: string;
-  typeName: PyTypeName;
+  typeName: PyValueTypeName;
   numValue?: number;
   strValue?: string;
   boolValue?: boolean;
@@ -38,13 +44,16 @@ interface SimStep {
   lineNumber: number;
   statement: string;
   explanation: string;
+  keyInsight: string;
+  expressionEvalNote: string | null;
   beforeBindings: BindingSnapshot[];
   afterBindings: BindingSnapshot[];
   afterObjects: PyObj[];
   changedVar: string | null;
+  previousObjId: string | null;
   previousValueRepr: string | null;
   newValueRepr: string | null;
-  newType: PyTypeName | null;
+  newType: PyValueTypeName | null;
   createdObjectId: string | null;
   stdoutDelta: string | null;
   stdoutSoFar: string[];
@@ -65,7 +74,7 @@ interface PresetScenario {
 
 const PRESET_SCENARIOS: PresetScenario[] = [
   {
-    id: 'rebinding',
+    id: 'flagship_rebinding',
     label: 'Rebinding without mutating alias',
     description:
       'Attaches two names (`score` and `original`) to `82`, then rebinds `score = score + 3` while `original` stays untouched.',
@@ -275,7 +284,6 @@ function splitTopLevelOperator(expr: string, op: '==' | '+' | '-'): [string, str
       return [expr.slice(0, i).trim(), expr.slice(i + 2).trim()];
     }
     if ((op === '+' || op === '-') && ch === op && i > 0) {
-      // Avoid matching unary sign right after another operator or start
       const prevNonSpace = expr.slice(0, i).trim().slice(-1);
       if (prevNonSpace && prevNonSpace !== '=' && prevNonSpace !== '+' && prevNonSpace !== '-') {
         return [expr.slice(0, i).trim(), expr.slice(i + 1).trim()];
@@ -329,7 +337,7 @@ function pythonEqual(a: PyObj, b: PyObj): boolean {
 }
 
 function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string | null } {
-  const env = new Map<string, string>(); // varName -> objectId
+  const env = new Map<string, string>();
   const objects = new Map<string, PyObj>();
   let nextObjIdx = 1;
   const stdoutLines: string[] = [];
@@ -374,7 +382,14 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
   const evalRhs = (
     rawExpr: string,
   ):
-    | { ok: true; obj: PyObj; kind: 'literal' | 'alias' | 'arith' | 'eq'; detail: string; aliasSource?: string }
+    | {
+        ok: true;
+        obj: PyObj;
+        kind: 'literal' | 'alias' | 'arith' | 'eq';
+        detail: string;
+        evalNote: string;
+        aliasSource?: string;
+      }
     | { ok: false; error: string } => {
     const expr = stripOuterParens(rawExpr);
 
@@ -394,7 +409,8 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
         ok: true,
         obj: created,
         kind: 'eq',
-        detail: `Evaluates \`${left.obj.reprValue} == ${right.obj.reprValue}\` (${left.obj.typeName} vs ${right.obj.typeName}) -> \`${created.reprValue}\` (\`bool\`).`,
+        evalNote: `${left.obj.reprValue} == ${right.obj.reprValue} → ${created.reprValue}`,
+        detail: `Evaluates \`${left.obj.reprValue} == ${right.obj.reprValue}\` (${left.obj.typeName} vs ${right.obj.typeName}) → \`${created.reprValue}\` (\`bool\`).`,
       };
     }
 
@@ -417,6 +433,7 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
           ok: true,
           obj: created,
           kind: 'arith',
+          evalNote: `${left.obj.reprValue} + ${right.obj.reprValue} → ${created.reprValue}`,
           detail: `Concatenates strings into a new \`str\` object ${created.reprValue}.`,
         };
       }
@@ -433,14 +450,15 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
       const lVal = left.obj.numValue ?? 0;
       const rVal = right.obj.numValue ?? 0;
       const resultNum = op === '+' ? lVal + rVal : lVal - rVal;
-      const resultType: PyTypeName =
+      const resultType: PyValueTypeName =
         left.obj.typeName === 'float' || right.obj.typeName === 'float' ? 'float' : 'int';
       const created = allocObject({ typeName: resultType, numValue: resultNum });
       return {
         ok: true,
         obj: created,
         kind: 'arith',
-        detail: `Computes \`${left.obj.reprValue} ${op} ${right.obj.reprValue}\` -> new \`${resultType}\` object \`${created.reprValue}\`.`,
+        evalNote: `${left.obj.reprValue} ${op} ${right.obj.reprValue} → ${created.reprValue}`,
+        detail: `Computes RHS \`${left.obj.reprValue} ${op} ${right.obj.reprValue}\` → new \`${resultType}\` object \`${created.reprValue}\`.`,
       };
     }
 
@@ -452,6 +470,7 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
         obj: atom.obj,
         kind: 'alias',
         aliasSource: atom.sourceName,
+        evalNote: `${atom.sourceName} → ${atom.obj.reprValue} (${atom.obj.typeName})`,
         detail: `Attaches label directly to the existing \`${atom.obj.typeName}\` object \`${atom.obj.reprValue}\` currently bound to \`${atom.sourceName}\` (shared reference, no copy).`,
       };
     }
@@ -459,6 +478,7 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
       ok: true,
       obj: atom.obj,
       kind: 'literal',
+      evalNote: `${atom.obj.reprValue} (${atom.obj.typeName})`,
       detail: `Creates a \`${atom.obj.typeName}\` value object \`${atom.obj.reprValue}\` and binds the name to it.`,
     };
   };
@@ -499,11 +519,16 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
         statement: rawLine,
         explanation: err
           ? `Execution stopped: \`${err}\``
-          : `Evaluates arguments and writes \`${lineOut}\` to stdout without changing any namespace bindings.`,
+          : `Reads current bindings and writes \`${lineOut}\` to stdout without changing any namespace labels.`,
+        keyInsight: err
+          ? 'Python stops immediately when evaluating an invalid argument.'
+          : '`print()` is an output action — it displays current values without altering or creating variable bindings.',
+        expressionEvalNote: lineOut !== null ? `stdout → ${lineOut}` : null,
         beforeBindings,
         afterBindings: beforeBindings.map((b) => ({ ...b })),
         afterObjects,
         changedVar: null,
+        previousObjId: null,
         previousValueRepr: null,
         newValueRepr: null,
         newType: null,
@@ -536,7 +561,6 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
       continue;
     }
 
-    // Assignment: lhs = rhs (not ==)
     const assignMatch = rawLine.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.+)$/);
     if (!assignMatch) {
       return {
@@ -554,7 +578,7 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
     }
 
     const rhsRaw = assignMatch[2].trim();
-    const prevObjId = env.get(lhs);
+    const prevObjId = env.get(lhs) ?? null;
     const prevObj = prevObjId ? objects.get(prevObjId) : undefined;
     const evalRes = evalRhs(rhsRaw);
 
@@ -565,10 +589,13 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
         lineNumber: idx + 1,
         statement: rawLine,
         explanation: `Python raises \`${evalRes.error}\` before binding \`${lhs}\`.`,
+        keyInsight: 'RHS evaluation fails first, so the left-hand variable name is never rebound.',
+        expressionEvalNote: evalRes.error,
         beforeBindings,
         afterBindings: beforeBindings.map((b) => ({ ...b })),
         afterObjects,
         changedVar: null,
+        previousObjId: prevObjId,
         previousValueRepr: prevObj?.reprValue ?? null,
         newValueRepr: null,
         newType: null,
@@ -585,7 +612,6 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
       return { steps, parseError: null };
     }
 
-    // Check which other variables currently point to prevObjId (for explanation clarity)
     const sharedWithPrev = prevObjId
       ? beforeBindings.filter((b) => b.name !== lhs && b.objectId === prevObjId).map((b) => b.name)
       : [];
@@ -603,17 +629,24 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
     const afterObjects = Array.from(objects.values()).filter((o) => referencedOrRecent.has(o.id));
 
     let explanation = evalRes.detail;
+    let keyInsight =
+      'Python evaluates the right-hand side (`RHS`) first, then attaches the left-hand label (`=`) to that value.';
+
     if (prevObj) {
       if (sharedWithPrev.length > 0) {
-        explanation = `Moves ONLY label \`${lhs}\` from \`${prevObj.reprValue}\` to \`${evalRes.obj.reprValue}\` (\`${evalRes.obj.typeName}\`). Alias ${sharedWithPrev.map((n) => `\`${n}\``).join(', ')} remains bound to \`${prevObj.reprValue}\`.`;
+        explanation = `Evaluates RHS first, then moves ONLY label \`${lhs}\` from \`${prevObj.reprValue}\` to \`${evalRes.obj.reprValue}\` (\`${evalRes.obj.typeName}\`). Alias ${sharedWithPrev.map((n) => `\`${n}\``).join(', ')} stays attached to \`${prevObj.reprValue}\`.`;
+        keyInsight = `Rebinding \`${lhs}\` moves its arrow to the new value without changing ${sharedWithPrev.map((n) => `\`${n}\``).join(', ')}.`;
       } else {
         explanation = `Rebinds \`${lhs}\` from \`${prevObj.reprValue}\` to \`${evalRes.obj.reprValue}\` (\`${evalRes.obj.typeName}\`).`;
+        keyInsight = `The old value \`${prevObj.reprValue}\` is no longer referenced by \`${lhs}\`.`;
       }
     } else if (evalRes.kind === 'alias' && evalRes.aliasSource) {
-      explanation = `Binds \`${lhs}\` to the exact same \`${evalRes.obj.typeName}\` object \`${evalRes.obj.reprValue}\` as \`${evalRes.aliasSource}\`.`;
+      explanation = `Binds \`${lhs}\` to the exact same \`${evalRes.obj.typeName}\` value \`${evalRes.obj.reprValue}\` as \`${evalRes.aliasSource}\`.`;
+      keyInsight = `Two names, one value: \`${lhs} = ${evalRes.aliasSource}\` creates a second label pointing to \`${evalRes.obj.reprValue}\`, not a copy.`;
+    } else if (evalRes.kind === 'eq') {
+      keyInsight = '`=` assigns a name, whereas `==` compares two values and produces a `bool` (`True` or `False`).';
     }
 
-    // Deterministic prediction choices for upcoming step
     const otherAliases = afterBindings
       .filter((b) => b.name !== lhs && (prevObjId ? b.objectId === prevObjId : false))
       .map((b) => b.name);
@@ -672,7 +705,6 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
             },
           ];
 
-    // Rotate prediction options deterministically by line index so correct option isn't always first
     const rotated = predictionOptions.map(
       (_, i) => predictionOptions[(i + idx) % predictionOptions.length],
     );
@@ -681,10 +713,13 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
       lineNumber: idx + 1,
       statement: rawLine,
       explanation,
+      keyInsight,
+      expressionEvalNote: evalRes.evalNote,
       beforeBindings,
       afterBindings,
       afterObjects,
       changedVar: lhs,
+      previousObjId: prevObjId,
       previousValueRepr: prevObj?.reprValue ?? null,
       newValueRepr: evalRes.obj.reprValue,
       newType: evalRes.obj.typeName,
@@ -701,27 +736,36 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
 
 function resolveInitialPresetId(defaultScenarioId?: string): string {
   if (!defaultScenarioId) return PRESET_SCENARIOS[0].id;
-  if (defaultScenarioId === 'reassignment') return 'rebinding';
+  if (defaultScenarioId === 'reassignment' || defaultScenarioId === 'rebinding') {
+    return 'flagship_rebinding';
+  }
   if (defaultScenarioId === 'assignment_vs_comparison') return 'str_vs_int';
   const match = PRESET_SCENARIOS.find((p) => p.id === defaultScenarioId);
   return match ? match.id : PRESET_SCENARIOS[0].id;
 }
 
+/**
+ * Illustration A — The Variable Machine.
+ * 3-column editorial visualization of Python name binding, shared references,
+ * and rebinding without mutating aliases.
+ */
 export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProps) {
   const baseId = useId();
+  const arrowIdPrefix = baseId.replace(/:/g, '');
+  const reducedMotion = usePrefersReducedMotion();
   const [presetId, setPresetId] = useState<string>(() => resolveInitialPresetId(defaultScenarioId));
   const initialPreset = PRESET_SCENARIOS.find((p) => p.id === presetId) ?? PRESET_SCENARIOS[0];
   const [lines, setLines] = useState<string[]>(() => [...initialPreset.lines]);
   const [stepIdx, setStepIdx] = useState(0);
+  const [playing, setPlaying] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
 
-  // Predict-next-line state keyed by upcoming step index
+  // Predict-next-line state with persistent per-step feedback history
   const [predictMode, setPredictMode] = useState(true);
   const [selectedPredId, setSelectedPredId] = useState<string>('');
-  const [predFeedback, setPredFeedback] = useState<{
-    correct: boolean;
-    message: string;
-  } | null>(null);
+  const [predHistory, setPredHistory] = useState<
+    Record<number, { selectedId: string; correct: boolean; message: string }>
+  >({});
 
   // Real Python verification state
   const [pyResult, setPyResult] = useState<PythonExecutionResult | null>(null);
@@ -737,16 +781,26 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
   const safeIdx = steps.length > 0 ? Math.min(stepIdx, steps.length - 1) : 0;
   const activeStep = steps[safeIdx] ?? null;
   const upcomingStep = safeIdx + 1 < steps.length ? steps[safeIdx + 1] : null;
+  const activeFeedback = predHistory[safeIdx] ?? null;
 
   useEffect(() => {
-    setSelectedPredId('');
-    setPredFeedback(null);
-  }, [presetId]);
+    if (!playing) return;
+    const timer = window.setInterval(() => {
+      setStepIdx((prev) => {
+        if (prev + 1 >= steps.length) {
+          setPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, reducedMotion ? 1600 : 1250);
+    return () => window.clearInterval(timer);
+  }, [playing, steps.length, reducedMotion]);
 
   const goToStep = (nextIdx: number) => {
+    setPlaying(false);
     setStepIdx(nextIdx);
     setSelectedPredId('');
-    setPredFeedback(null);
   };
 
   const selectPreset = (nextId: string) => {
@@ -754,23 +808,26 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
     setPresetId(found.id);
     setLines([...found.lines]);
     setStepIdx(0);
+    setPlaying(false);
     setPyResult(null);
-    setPredFeedback(null);
+    setPredHistory({});
     setSelectedPredId('');
   };
 
   const handleReset = () => {
     setLines([...preset.lines]);
     setStepIdx(0);
+    setPlaying(false);
     setPyResult(null);
-    setPredFeedback(null);
+    setPredHistory({});
     setSelectedPredId('');
   };
 
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
     let nextIdx: number | null = null;
     if (e.key === 'ArrowRight') nextIdx = (idx + 1) % PRESET_SCENARIOS.length;
-    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + PRESET_SCENARIOS.length) % PRESET_SCENARIOS.length;
+    else if (e.key === 'ArrowLeft')
+      nextIdx = (idx - 1 + PRESET_SCENARIOS.length) % PRESET_SCENARIOS.length;
     else if (e.key === 'Home') nextIdx = 0;
     else if (e.key === 'End') nextIdx = PRESET_SCENARIOS.length - 1;
     if (nextIdx !== null) {
@@ -810,26 +867,45 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
 
   const handleStepForward = () => {
     if (!upcomingStep) return;
+    const nextIdx = Math.min(steps.length - 1, safeIdx + 1);
     const pickedId = selectedPredId;
-    setStepIdx((i) => Math.min(steps.length - 1, i + 1));
+    setPlaying(false);
+    setStepIdx(nextIdx);
     setSelectedPredId('');
     if (predictMode && pickedId) {
       const picked = upcomingStep.predictionOptions.find((o) => o.id === pickedId);
       if (picked) {
-        setPredFeedback({
-          correct: picked.isCorrect,
-          message: picked.isCorrect
-            ? 'Prediction matched the Python 3 state transition.'
-            : `Not quite — Python actually performed: ${
-                upcomingStep.predictionOptions.find((o) => o.isCorrect)?.label ?? ''
-              }`,
-        });
-      } else {
-        setPredFeedback(null);
+        setPredHistory((prev) => ({
+          ...prev,
+          [nextIdx]: {
+            selectedId: picked.id,
+            correct: picked.isCorrect,
+            message: picked.isCorrect
+              ? 'Prediction matched the Python 3 state transition.'
+              : `Not quite — Python actually performed: ${
+                  upcomingStep.predictionOptions.find((o) => o.isCorrect)?.label ?? ''
+                }`,
+          },
+        }));
       }
+    }
+  };
+
+  const handleTogglePlay = () => {
+    if (playing) {
+      setPlaying(false);
       return;
     }
-    setPredFeedback(null);
+    if (predictMode) setPredictMode(false);
+    if (safeIdx >= steps.length - 1) setStepIdx(0);
+    setPlaying(true);
+  };
+
+  const handleReplay = () => {
+    if (predictMode) setPredictMode(false);
+    setSelectedPredId('');
+    setStepIdx(0);
+    setPlaying(true);
   };
 
   const handleVerifyInPython = async () => {
@@ -863,137 +939,211 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
     const bindings = activeStep?.afterBindings ?? [];
     const objs = activeStep?.afterObjects ?? [];
     const rowCount = Math.max(bindings.length, objs.length, 1);
-    const rowH = 52;
-    const topPad = 42;
-    const height = topPad + rowCount * rowH + 18;
-    const nameX = 16;
-    const nameW = 196;
-    const objX = 408;
-    const objW = 216;
+    const rowH = 56;
+    const topPad = 44;
+    const height = topPad + rowCount * rowH + 22;
+    const nameX = 14;
+    const nameW = 164;
+    const objX = 330;
+    const objW = 246;
+    const namePosMap = new Map<string, number>();
+    bindings.forEach((b, i) => {
+      namePosMap.set(b.name, topPad + i * rowH + 20);
+    });
     const objPosMap = new Map<string, { y: number; obj: PyObj }>();
     objs.forEach((obj, i) => {
-      objPosMap.set(obj.id, { y: topPad + i * rowH + 18, obj });
+      objPosMap.set(obj.id, { y: topPad + i * rowH + 20, obj });
     });
-    return { bindings, objs, rowH, topPad, height, nameX, nameW, objX, objW, objPosMap };
+    return { bindings, objs, rowH, topPad, height, nameX, nameW, objX, objW, namePosMap, objPosMap };
   }, [activeStep]);
 
-  return (
-    <div className="visual-frame" data-testid="name-binding-stepper">
-      <div className="visual-toolbar">
-        <div
-          style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}
-          role="tablist"
-          aria-label="Name-binding preset scenarios"
-        >
-          {PRESET_SCENARIOS.map((sc, idx) => {
-            const isSelected = sc.id === preset.id;
-            return (
-              <button
-                key={sc.id}
-                ref={(el) => {
-                  tabRefs.current[idx] = el;
-                }}
-                id={`${baseId}-tab-${sc.id}`}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                aria-controls={`${baseId}-panel-${sc.id}`}
-                tabIndex={isSelected ? 0 : -1}
-                className={`btn btn-sm ${isSelected ? 'btn-primary' : ''}`}
-                onClick={() => selectPreset(sc.id)}
-                onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              >
-                {sc.label}
-              </button>
-            );
-          })}
-        </div>
+  const tabBar = (
+    <div
+      style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}
+      role="tablist"
+      aria-label="Name-binding preset scenarios"
+    >
+      {PRESET_SCENARIOS.map((sc, idx) => {
+        const isSelected = sc.id === preset.id;
+        return (
+          <button
+            key={sc.id}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
+            id={`${baseId}-tab-${sc.id}`}
+            type="button"
+            role="tab"
+            aria-selected={isSelected}
+            aria-controls={`${baseId}-panel-${sc.id}`}
+            tabIndex={isSelected ? 0 : -1}
+            className={`btn btn-sm ${isSelected ? 'btn-primary' : ''}`}
+            onClick={() => selectPreset(sc.id)}
+            onKeyDown={(e) => handleTabKeyDown(e, idx)}
+          >
+            {sc.label}
+          </button>
+        );
+      })}
+    </div>
+  );
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-1)' }}>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => goToStep(Math.max(0, safeIdx - 1))}
-            disabled={safeIdx === 0 || steps.length === 0}
-          >
-            <ChevronLeft size={14} aria-hidden="true" />
-            <span>Back</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={handleStepForward}
-            disabled={!upcomingStep || (predictMode && !selectedPredId)}
-            title={
-              predictMode && upcomingStep && !selectedPredId
-                ? 'Choose a prediction for the next line or turn off Predict Next State'
-                : 'Step forward to next line'
-            }
-          >
-            <span>{predictMode && selectedPredId ? 'Check & Next' : 'Next'}</span>
-            <ChevronRight size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={handleReset}
-            aria-label="Reset script and step to line 1"
-          >
-            <RotateCcw size={13} aria-hidden="true" />
-            <span>Reset</span>
-          </button>
-        </div>
-      </div>
+  const headerControls = (
+    <>
+      <button
+        type="button"
+        className="btn btn-sm"
+        aria-pressed={predictMode}
+        onClick={() => setPredictMode((p) => !p)}
+      >
+        <span>Predict Before Step: {predictMode ? 'On' : 'Off'}</span>
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm"
+        aria-expanded={editOpen}
+        onClick={() => setEditOpen((o) => !o)}
+      >
+        <Edit3 size={13} aria-hidden="true" />
+        <span>{editOpen ? 'Close Line Editor' : 'Edit Values / Names'}</span>
+      </button>
+    </>
+  );
+
+  const accessibleStateTable = activeStep ? (
+    <div className="data-table-wrap">
+      <table
+        className="data-table"
+        aria-label="Accessible textual state table of variable bindings before and after current line"
+      >
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Before Line {activeStep.lineNumber}</th>
+            <th>After Line {activeStep.lineNumber}</th>
+            <th>Type</th>
+            <th>Transition</th>
+          </tr>
+        </thead>
+        <tbody>
+          {activeStep.afterBindings.length === 0 ? (
+            <tr>
+              <td colSpan={5} style={{ color: 'var(--text-muted)' }}>
+                No variables bound yet.
+              </td>
+            </tr>
+          ) : (
+            activeStep.afterBindings.map((b) => {
+              const obj = activeStep.afterObjects.find((o) => o.id === b.objectId);
+              const prevBinding = activeStep.beforeBindings.find((pb) => pb.name === b.name);
+              const prevObj = prevBinding
+                ? activeStep.afterObjects.find((o) => o.id === prevBinding.objectId)
+                : undefined;
+              const changed = activeStep.changedVar === b.name;
+              const transitionText = !prevBinding
+                ? 'Newly bound'
+                : changed
+                  ? 'Rebound this step'
+                  : 'Unchanged';
+              return (
+                <tr
+                  key={b.name}
+                  style={changed ? { backgroundColor: 'var(--accent-soft)' } : undefined}
+                >
+                  <td>
+                    <code>{b.name}</code>
+                  </td>
+                  <td>
+                    <code>{prevObj ? prevObj.reprValue : '(unbound)'}</code>
+                  </td>
+                  <td>
+                    <code>{obj?.reprValue ?? '?'}</code>
+                  </td>
+                  <td>
+                    <span className="badge">{obj?.typeName ?? '?'}</span>
+                  </td>
+                  <td>{transitionText}</td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
+    </div>
+  ) : null;
+
+  const canStepNext =
+    Boolean(upcomingStep) && (!predictMode || Boolean(selectedPredId));
+
+  return (
+    <VisualCanvasFrame
+      testId="name-binding-stepper"
+      title="The Variable Machine"
+      subtitle={preset.description}
+      stepIndex={steps.length > 0 ? safeIdx : undefined}
+      totalSteps={steps.length > 0 ? steps.length : undefined}
+      stepCounterTestId="name-binding-step-counter"
+      isPlaying={playing}
+      canBack={safeIdx > 0 && steps.length > 0}
+      canNext={canStepNext}
+      nextLabel={predictMode && selectedPredId ? 'Check & Next' : 'Next'}
+      nextDisabledTitle={
+        predictMode && upcomingStep && !selectedPredId
+          ? 'Choose a prediction for the next line or turn off Predict Before Step'
+          : 'Step forward to next line'
+      }
+      onBack={() => goToStep(Math.max(0, safeIdx - 1))}
+      onTogglePlay={handleTogglePlay}
+      onNext={handleStepForward}
+      onReplay={handleReplay}
+      onReset={handleReset}
+      onSelectStep={(idx) => {
+        if (!predictMode) goToStep(idx);
+      }}
+      resetAriaLabel="Reset script and step to line 1"
+      headerRight={headerControls}
+      toolbarExtra={tabBar}
+      accessibleTable={accessibleStateTable}
+      accessibleTableSummary="Accessible Textual State Table (Variables & Bindings)"
+      accessibleTableDefaultOpen={true}
+    >
+      <style>{`
+        .axiom-vm-stage {
+          container-type: inline-size;
+        }
+        .axiom-vm-grid {
+          display: grid;
+          grid-template-columns: minmax(190px, 0.92fr) minmax(280px, 1.45fr) minmax(200px, 1fr);
+          gap: var(--space-3);
+          align-items: start;
+        }
+        @container (max-width: 820px) {
+          .axiom-vm-grid {
+            grid-template-columns: minmax(195px, 0.9fr) minmax(0, 1.35fr);
+          }
+          .axiom-vm-explain {
+            grid-column: 1 / -1;
+          }
+        }
+        @container (max-width: 600px) {
+          .axiom-vm-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+        @media (max-width: 720px) {
+          .axiom-vm-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+      `}</style>
 
       <div
-        className="visual-body"
+        className="axiom-vm-stage"
         role="tabpanel"
         id={`${baseId}-panel-${preset.id}`}
         aria-labelledby={`${baseId}-tab-${preset.id}`}
+        style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}
       >
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 'var(--space-2)',
-          }}
-        >
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
-            <span className="badge badge-accent">
-              Deterministic Simulation (matches Python 3 semantics)
-            </span>
-            <span className="badge tabular" data-testid="name-binding-step-counter">
-              Step {steps.length > 0 ? safeIdx + 1 : 0} / {steps.length}
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              aria-pressed={predictMode}
-              onClick={() => setPredictMode((p) => !p)}
-            >
-              <span>Predict Before Step: {predictMode ? 'On' : 'Off'}</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              aria-expanded={editOpen}
-              onClick={() => setEditOpen((o) => !o)}
-            >
-              <Edit3 size={13} aria-hidden="true" />
-              <span>{editOpen ? 'Close Line Editor' : 'Edit Values / Names'}</span>
-            </button>
-          </div>
-        </div>
-
-        <p style={{ margin: 0, fontSize: '0.88rem' }}>
-          <InlineCodeText text={preset.description} />
-        </p>
-
         {/* Safe constrained line editor */}
         {editOpen && (
           <div className="panel-recessed" aria-label="Safe Python line editor">
@@ -1017,6 +1167,7 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                   disabled={lines.length >= 7}
                   onClick={() => {
                     setLines((prev) => [...prev, 'x = 0']);
+                    setPredHistory({});
                     setPyResult(null);
                   }}
                 >
@@ -1050,6 +1201,7 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                     onChange={(e) => {
                       const val = e.target.value;
                       setLines((prev) => prev.map((l, i) => (i === idx ? val : l)));
+                      setPredHistory({});
                       goToStep(0);
                       setPyResult(null);
                     }}
@@ -1061,6 +1213,7 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                       aria-label={`Remove line ${idx + 1}`}
                       onClick={() => {
                         setLines((prev) => prev.filter((_, i) => i !== idx));
+                        setPredHistory({});
                         goToStep(0);
                         setPyResult(null);
                       }}
@@ -1081,16 +1234,17 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
           </div>
         )}
 
-        {/* Code Trace + SVG Binding Diagram */}
-        <div className="grid-2" style={{ alignItems: 'start' }}>
-          {/* Left: Highlighted script lines + Predict Next Line */}
+        {/* 3-Column Editorial Layout: 1) Code  2) SVG Canvas  3) Explanation & Key Insight */}
+        <div className="axiom-vm-grid">
+          {/* Column 1: Step Through the Code */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
             <div className="panel-recessed" style={{ padding: 'var(--space-2)' }}>
               <div className="telemetry-label" style={{ padding: '0.2rem 0.45rem 0.4rem' }}>
-                Script Execution (ArrowUp / ArrowDown to step)
+                1. Step Through the Code
               </div>
               {steps.map((s, idx) => {
                 const isActive = idx === safeIdx;
+                const isDone = idx < safeIdx;
                 return (
                   <button
                     key={`${s.lineNumber}-${idx}`}
@@ -1103,22 +1257,39 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                     onKeyDown={(e) => handleLineKeyDown(e, idx)}
                     aria-current={isActive ? 'step' : undefined}
                   >
-                    <span style={{ color: isActive ? 'var(--accent-primary)' : 'var(--text-muted)' }}>
-                      {isActive ? '▶' : ''} {s.lineNumber}
+                    <span
+                      style={{
+                        color: isActive
+                          ? 'var(--text-primary)'
+                          : isDone
+                            ? 'var(--pass)'
+                            : 'var(--text-muted)',
+                        fontWeight: isActive ? 700 : 500,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.2rem',
+                      }}
+                    >
+                      {isActive ? '▶' : isDone ? <Check size={11} aria-hidden="true" /> : '·'}{' '}
+                      {s.lineNumber}
                     </span>
-                    <code>{s.statement}</code>
+                    <code style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                      {s.statement}
+                    </code>
                   </button>
                 );
               })}
             </div>
 
+            {/* Predict Next State Before Reveal */}
             {predictMode && upcomingStep && (
               <div
                 className="panel-recessed"
                 aria-label={`Predict effect of line ${upcomingStep.lineNumber}`}
               >
                 <div className="telemetry-label" style={{ marginBottom: '0.35rem' }}>
-                  Predict Next Line (L{upcomingStep.lineNumber}): <code>{upcomingStep.statement}</code>
+                  Predict Next Line (L{upcomingStep.lineNumber}):{' '}
+                  <code>{upcomingStep.statement}</code>
                 </div>
                 <div
                   className="choice-list"
@@ -1142,7 +1313,7 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                         aria-checked={checked}
                         tabIndex={optIdx === rovingIdx ? 0 : -1}
                         className={`choice-option ${checked ? 'selected' : ''}`}
-                        style={{ padding: '0.45rem 0.65rem', fontSize: '0.82rem' }}
+                        style={{ padding: '0.45rem 0.65rem', fontSize: '0.8rem' }}
                         onClick={() => setSelectedPredId(opt.id)}
                         onKeyDown={(e) => handlePredKeyDown(e, optIdx)}
                       >
@@ -1155,36 +1326,52 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
               </div>
             )}
 
-            {predFeedback && (
+            {activeFeedback && (
               <div
-                className={`callout ${predFeedback.correct ? 'callout-note' : 'callout-caution'}`}
+                className={`callout ${activeFeedback.correct ? 'callout-note' : 'callout-caution'}`}
                 aria-live="polite"
               >
                 <div
                   className="callout-title"
                   style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
                 >
-                  {predFeedback.correct ? (
+                  {activeFeedback.correct ? (
                     <CheckCircle2 size={14} color="var(--pass)" aria-hidden="true" />
                   ) : (
                     <XCircle size={14} color="var(--amber)" aria-hidden="true" />
                   )}
-                  <span>{predFeedback.correct ? 'Prediction Confirmed' : 'Prediction Mismatch'}</span>
+                  <span>
+                    {activeFeedback.correct ? 'Prediction Confirmed' : 'Prediction Mismatch'}
+                  </span>
                 </div>
-                <p style={{ margin: 0, fontSize: '0.84rem' }}>{predFeedback.message}</p>
+                <p style={{ margin: 0, fontSize: '0.82rem' }}>{activeFeedback.message}</p>
               </div>
             )}
           </div>
 
-          {/* Right: SVG Namespace -> Typed Value Diagram */}
+          {/* Column 2: Variable Names -> Value Objects SVG Canvas */}
           <div className="panel-recessed" style={{ padding: 'var(--space-3)' }}>
-            <div className="telemetry-label" style={{ marginBottom: 'var(--space-2)' }}>
-              Namespace Labels → Typed Value Objects (SVG Model)
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.35rem',
+                marginBottom: 'var(--space-2)',
+              }}
+            >
+              <span className="telemetry-label">2. Variable Names → Value Objects</span>
+              {activeStep?.expressionEvalNote && (
+                <span className="badge badge-accent mono" style={{ fontSize: '0.72rem' }}>
+                  {activeStep.expressionEvalNote}
+                </span>
+              )}
             </div>
 
             {activeStep ? (
               <svg
-                viewBox={`0 0 640 ${svgMetrics.height}`}
+                viewBox={`0 0 590 ${svgMetrics.height}`}
                 role="img"
                 aria-label={`Namespace binding diagram at line ${activeStep.lineNumber}`}
                 style={{ width: '100%', height: 'auto', overflow: 'visible' }}
@@ -1198,74 +1385,81 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                     })
                     .join('; ')}
                 </desc>
-                <defs>
-                  <marker
-                    id={`${baseId}-arrow-default`}
-                    viewBox="0 0 10 10"
-                    refX="9"
-                    refY="5"
-                    markerWidth="6"
-                    markerHeight="6"
-                    orient="auto-start-reverse"
-                  >
-                    <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--border-strong)" />
-                  </marker>
-                  <marker
-                    id={`${baseId}-arrow-accent`}
-                    viewBox="0 0 10 10"
-                    refX="9"
-                    refY="5"
-                    markerWidth="7"
-                    markerHeight="7"
-                    orient="auto-start-reverse"
-                  >
-                    <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent-primary)" />
-                  </marker>
-                </defs>
+                <ReferenceArrowDefs idPrefix={arrowIdPrefix} />
 
                 <text
                   x={svgMetrics.nameX}
                   y={22}
                   fill="var(--text-muted)"
-                  fontSize="12"
+                  fontSize="11.5"
                   fontFamily="var(--font-mono)"
                   fontWeight="600"
                 >
-                  NAMESPACE (LABELS)
+                  VARIABLE NAMES
                 </text>
                 <text
                   x={svgMetrics.objX}
                   y={22}
                   fill="var(--text-muted)"
-                  fontSize="12"
+                  fontSize="11.5"
                   fontFamily="var(--font-mono)"
                   fontWeight="600"
                 >
-                  TYPED VALUE OBJECTS
+                  VALUE OBJECTS
                 </text>
 
-                {/* Connectors rendered first so labels sit cleanly on top */}
+                {/* Removed (ghost) arrow when a variable rebinds from an old object to a new one */}
+                {activeStep.changedVar &&
+                  activeStep.previousObjId &&
+                  (() => {
+                    const currentBinding = activeStep.afterBindings.find(
+                      (b) => b.name === activeStep.changedVar,
+                    );
+                    if (!currentBinding || currentBinding.objectId === activeStep.previousObjId) {
+                      return null;
+                    }
+                    const nameY = svgMetrics.namePosMap.get(activeStep.changedVar);
+                    const oldTarget = svgMetrics.objPosMap.get(activeStep.previousObjId);
+                    if (nameY === undefined || !oldTarget) return null;
+                    return (
+                      <ReferenceArrowSvg
+                        idPrefix={arrowIdPrefix}
+                        x1={svgMetrics.nameX + svgMetrics.nameW}
+                        y1={nameY}
+                        x2={svgMetrics.objX - 4}
+                        y2={oldTarget.y}
+                        state="removed"
+                        reducedMotion={reducedMotion}
+                        label={`Previous reference from ${activeStep.changedVar} removed`}
+                      />
+                    );
+                  })()}
+
+                {/* Active Reference Arrows */}
                 {svgMetrics.bindings.map((binding, bIdx) => {
                   const target = svgMetrics.objPosMap.get(binding.objectId);
                   if (!target) return null;
-                  const y1 = svgMetrics.topPad + bIdx * svgMetrics.rowH + 18;
+                  const y1 = svgMetrics.topPad + bIdx * svgMetrics.rowH + 20;
                   const y2 = target.y;
                   const x1 = svgMetrics.nameX + svgMetrics.nameW;
                   const x2 = svgMetrics.objX - 4;
-                  const isHighlighted = activeStep.changedVar === binding.name;
+                  const isChanged = activeStep.changedVar === binding.name;
                   return (
-                    <path
-                      key={`edge-${binding.name}`}
-                      d={`M ${x1} ${y1} C ${x1 + 78} ${y1}, ${x2 - 78} ${y2}, ${x2} ${y2}`}
-                      fill="none"
-                      stroke={isHighlighted ? 'var(--accent-primary)' : 'var(--border-strong)'}
-                      strokeWidth={isHighlighted ? 2.5 : 1.75}
-                      markerEnd={`url(#${baseId}-arrow-${isHighlighted ? 'accent' : 'default'})`}
+                    <ReferenceArrowSvg
+                      key={`edge-${binding.name}-${binding.objectId}`}
+                      idPrefix={arrowIdPrefix}
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      state={isChanged ? 'changed' : 'unchanged'}
+                      reducedMotion={reducedMotion}
+                      label={`${binding.name} → ${target.obj.reprValue} (${target.obj.typeName})`}
                     />
                   );
                 })}
 
-                {/* Namespace boxes */}
+                {/* Left: Variable Name Labels */}
                 {svgMetrics.bindings.map((binding, bIdx) => {
                   const y = svgMetrics.topPad + bIdx * svgMetrics.rowH;
                   const isHighlighted = activeStep.changedVar === binding.name;
@@ -1275,17 +1469,17 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                         x={svgMetrics.nameX}
                         y={y}
                         width={svgMetrics.nameW}
-                        height={36}
+                        height={40}
                         rx={6}
                         fill={isHighlighted ? 'var(--accent-soft)' : 'var(--bg-surface)'}
                         stroke={isHighlighted ? 'var(--accent-primary)' : 'var(--border-strong)'}
-                        strokeWidth={isHighlighted ? 2 : 1}
+                        strokeWidth={isHighlighted ? 2 : 1.2}
                       />
                       <text
                         x={svgMetrics.nameX + 12}
-                        y={y + 22}
+                        y={y + 24}
                         fill="var(--text-primary)"
-                        fontSize="14"
+                        fontSize="13.5"
                         fontFamily="var(--font-mono)"
                         fontWeight="600"
                       >
@@ -1294,47 +1488,76 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                       {isHighlighted && (
                         <text
                           x={svgMetrics.nameX + svgMetrics.nameW - 10}
-                          y={y + 22}
+                          y={y + 24}
                           textAnchor="end"
                           fill="var(--accent-primary)"
-                          fontSize="11"
+                          fontSize="10.5"
                           fontFamily="var(--font-mono)"
+                          fontWeight="600"
                         >
-                          bound
+                          {activeStep.previousObjId ? 'rebound' : 'bound'}
                         </text>
                       )}
+                      <circle
+                        cx={svgMetrics.nameX + svgMetrics.nameW}
+                        cy={y + 20}
+                        r={3.5}
+                        fill={isHighlighted ? 'var(--accent-primary)' : 'var(--border-strong)'}
+                      />
                     </g>
                   );
                 })}
 
-                {/* Typed Value Object boxes */}
+                {/* Right: TypedValueToken-styled Value Objects */}
                 {svgMetrics.objs.map((obj, oIdx) => {
                   const y = svgMetrics.topPad + oIdx * svgMetrics.rowH;
-                  const refCount = activeStep.afterBindings.filter((b) => b.objectId === obj.id).length;
+                  const refCount = activeStep.afterBindings.filter(
+                    (b) => b.objectId === obj.id,
+                  ).length;
                   const isOrphaned = refCount === 0;
                   const isNew = activeStep.createdObjectId === obj.id;
+                  const spec = getTypeVisualSpec(obj.typeName);
+
                   return (
-                    <g key={obj.id} opacity={isOrphaned ? 0.6 : 1}>
+                    <g key={obj.id} opacity={isOrphaned ? 0.58 : 1}>
                       <rect
                         x={svgMetrics.objX}
                         y={y}
                         width={svgMetrics.objW}
-                        height={36}
-                        rx={6}
-                        fill={isNew ? 'var(--accent-soft)' : 'var(--bg-surface)'}
-                        stroke={
-                          isNew
-                            ? 'var(--accent-primary)'
-                            : isOrphaned
-                              ? 'var(--amber)'
-                              : 'var(--border-strong)'
-                        }
-                        strokeDasharray={isOrphaned ? '4 3' : undefined}
-                        strokeWidth={isNew ? 2 : 1}
+                        height={40}
+                        rx={spec.svgRx}
+                        fill={isNew ? 'var(--accent-soft)' : spec.bgColor}
+                        stroke={isNew ? 'var(--accent-primary)' : spec.borderColor}
+                        strokeDasharray={isOrphaned ? '4 3' : spec.strokeDasharray}
+                        strokeWidth={isNew ? 2 : 1.5}
+                      />
+                      {/* Type glyph badge */}
+                      <rect
+                        x={svgMetrics.objX + 8}
+                        y={y + 9}
+                        width={22}
+                        height={22}
+                        rx={Math.min(spec.svgRx, 6)}
+                        fill="var(--bg-surface)"
+                        stroke={spec.borderColor}
+                        strokeWidth={1}
                       />
                       <text
-                        x={svgMetrics.objX + 12}
-                        y={y + 22}
+                        x={svgMetrics.objX + 19}
+                        y={y + 24}
+                        textAnchor="middle"
+                        fill={spec.fgColor}
+                        fontSize="11"
+                        fontFamily="var(--font-mono)"
+                        fontWeight="700"
+                      >
+                        {spec.glyph}
+                      </text>
+
+                      {/* Value representation */}
+                      <text
+                        x={svgMetrics.objX + 38}
+                        y={y + 24.5}
                         fill="var(--text-primary)"
                         fontSize="13.5"
                         fontFamily="var(--font-mono)"
@@ -1342,13 +1565,16 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
                       >
                         {obj.reprValue}
                       </text>
+
+                      {/* Explicit type tag */}
                       <text
                         x={svgMetrics.objX + svgMetrics.objW - 10}
-                        y={y + 22}
+                        y={y + 24}
                         textAnchor="end"
-                        fill={isOrphaned ? 'var(--amber)' : 'var(--text-muted)'}
+                        fill={isOrphaned ? 'var(--amber)' : spec.fgColor}
                         fontSize="11"
                         fontFamily="var(--font-mono)"
+                        fontWeight="600"
                       >
                         {isOrphaned ? `${obj.typeName} · unref` : obj.typeName}
                       </text>
@@ -1362,98 +1588,70 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
               </p>
             )}
           </div>
-        </div>
 
-        {/* Before / After State Transition + Explanation */}
-        {activeStep && (
+          {/* Column 3: Step Explanation & Key Insight */}
           <div
-            className={`callout ${activeStep.errorMessage ? 'callout-fail' : 'callout-note'}`}
-            aria-live="polite"
+            className="axiom-vm-explain"
+            style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}
           >
-            <div className="callout-title">
-              Line {activeStep.lineNumber}: {activeStep.statement}
-            </div>
-            <p style={{ margin: '0 0 0.45rem', fontSize: '0.88rem' }}>
-              <InlineCodeText text={activeStep.explanation} />
-            </p>
-            {activeStep.changedVar && (
-              <div className="mono" style={{ fontSize: '0.78rem', color: 'var(--text-primary)' }}>
-                Before → After:{' '}
-                <strong>{activeStep.changedVar}</strong>:{' '}
-                {activeStep.previousValueRepr ?? '(unbound)'} →{' '}
-                {activeStep.newValueRepr} ({activeStep.newType})
-              </div>
-            )}
-            {activeStep.stdoutSoFar.length > 0 && (
-              <div className="mono" style={{ fontSize: '0.78rem', color: 'var(--accent-primary)', marginTop: '0.35rem' }}>
-                Simulated stdout: {activeStep.stdoutSoFar.join(' | ')}
-              </div>
-            )}
-          </div>
-        )}
+            {activeStep && (
+              <>
+                <div
+                  className={`callout ${activeStep.errorMessage ? 'callout-fail' : 'callout-note'}`}
+                  aria-live="polite"
+                >
+                  <div className="callout-title">
+                    3. Line {activeStep.lineNumber}: {activeStep.statement}
+                  </div>
+                  <p style={{ margin: '0 0 0.45rem', fontSize: '0.86rem' }}>
+                    <InlineCodeText text={activeStep.explanation} />
+                  </p>
+                  {activeStep.changedVar && (
+                    <div
+                      className="mono"
+                      style={{ fontSize: '0.76rem', color: 'var(--text-primary)' }}
+                    >
+                      Before → After: <strong>{activeStep.changedVar}</strong>:{' '}
+                      {activeStep.previousValueRepr ?? '(unbound)'} →{' '}
+                      {activeStep.newValueRepr} ({activeStep.newType})
+                    </div>
+                  )}
+                  {activeStep.stdoutSoFar.length > 0 && (
+                    <div
+                      className="mono"
+                      style={{
+                        fontSize: '0.76rem',
+                        color: 'var(--accent-primary)',
+                        marginTop: '0.35rem',
+                      }}
+                    >
+                      Simulated stdout: {activeStep.stdoutSoFar.join(' | ')}
+                    </div>
+                  )}
+                </div>
 
-        {/* Accessible Textual State Table Equivalent */}
-        {activeStep && (
-          <div className="data-table-wrap">
-            <table
-              className="data-table"
-              aria-label="Accessible textual state table of variable bindings before and after current line"
-            >
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Before Line {activeStep.lineNumber}</th>
-                  <th>After Line {activeStep.lineNumber}</th>
-                  <th>Type</th>
-                  <th>Transition</th>
-                </tr>
-              </thead>
-              <tbody>
-                {activeStep.afterBindings.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} style={{ color: 'var(--text-muted)' }}>
-                      No variables bound yet.
-                    </td>
-                  </tr>
-                ) : (
-                  activeStep.afterBindings.map((b) => {
-                    const obj = activeStep.afterObjects.find((o) => o.id === b.objectId);
-                    const prevBinding = activeStep.beforeBindings.find((pb) => pb.name === b.name);
-                    const prevObj = prevBinding
-                      ? activeStep.afterObjects.find((o) => o.id === prevBinding.objectId)
-                      : undefined;
-                    const changed = activeStep.changedVar === b.name;
-                    const transitionText = !prevBinding
-                      ? 'Newly bound'
-                      : changed
-                        ? 'Rebound this step'
-                        : 'Unchanged';
-                    return (
-                      <tr
-                        key={b.name}
-                        style={changed ? { backgroundColor: 'var(--accent-soft)' } : undefined}
-                      >
-                        <td>
-                          <code>{b.name}</code>
-                        </td>
-                        <td>
-                          <code>{prevObj ? prevObj.reprValue : '(unbound)'}</code>
-                        </td>
-                        <td>
-                          <code>{obj?.reprValue ?? '?'}</code>
-                        </td>
-                        <td>
-                          <span className="badge">{obj?.typeName ?? '?'}</span>
-                        </td>
-                        <td>{transitionText}</td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                <div className="panel-recessed">
+                  <div
+                    className="telemetry-label"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      marginBottom: '0.3rem',
+                      color: 'var(--accent-primary)',
+                    }}
+                  >
+                    <Lightbulb size={13} aria-hidden="true" />
+                    <span>Key Insight</span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.84rem', lineHeight: 1.55 }}>
+                    <InlineCodeText text={activeStep.keyInsight} />
+                  </p>
+                </div>
+              </>
+            )}
           </div>
-        )}
+        </div>
 
         {/* Verify in Real Python (Pyodide) */}
         <div
@@ -1473,9 +1671,18 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
               gap: 'var(--space-2)',
             }}
           >
-            <span className="mono" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+            <span
+              className="mono"
+              style={{
+                fontSize: '0.78rem',
+                color: 'var(--text-muted)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+              }}
+            >
               <Terminal size={13} aria-hidden="true" />
-              Real Browser Python 3 Verification
+              Real Browser Python 3.13 Verification
             </span>
 
             <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
@@ -1520,6 +1727,8 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
           )}
         </div>
       </div>
-    </div>
+    </VisualCanvasFrame>
   );
 }
+
+export default NameBindingStepper;

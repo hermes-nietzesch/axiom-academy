@@ -1,8 +1,9 @@
-import type { LessonPack } from '@curriculum/schemas/lesson.schema';
+import type { LessonChapter, LessonPack } from '@curriculum/schemas/lesson.schema';
 
 export type MechanismStepperComponent =
   | 'name_binding_stepper'
   | 'type_conversion_playground'
+  | 'program_execution_visualizer'
   | 'variable_memory_visualizer'
   | 'execution_trace_stepper';
 
@@ -14,6 +15,7 @@ export interface MissionHookBlock {
   scenarioCode?: string;
   expectedShockOutput?: string;
   narrative: string[];
+  narrativeBlockIds?: string[];
   tracebackPreview?: {
     code: string;
     errorLine: string;
@@ -42,6 +44,7 @@ export interface MechanismStepperBlock {
   component: MechanismStepperComponent;
   instructions: string;
   defaultScenarioId: string;
+  narrativeBlockIds?: string[];
 }
 
 export interface EditableExperimentBlock {
@@ -57,6 +60,7 @@ export interface EditableExperimentBlock {
     note: string;
   }>;
   starterCode: string;
+  narrativeBlockIds?: string[];
 }
 
 export interface WorkedExampleBlock {
@@ -141,6 +145,7 @@ export interface UnderstandingCheckItem {
 export type LessonPackWithBlocks = LessonPack & {
   blocks?: InstructionalBlock[];
   understandingChecks?: UnderstandingCheckItem[];
+  chapters?: LessonChapter[];
 };
 
 export interface BlockRegistryEntry {

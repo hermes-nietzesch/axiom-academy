@@ -60,9 +60,12 @@ test.describe('AXIOM Sprint 0.1A End-to-End Verification, Probes & Accessibility
       }
     });
 
-    // 1. Mission Control + /favicon.svg check
+    // 1. Mission Control + Light #F8F6F1 default theme + /favicon.svg check
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    const initialBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    expect(initialBg).toBe('rgb(248, 246, 241)');
     await expect(page.getByRole('heading', { name: /AXIOM Research Academy/i })).toBeVisible();
     await expect(page.getByRole('button', { name: /M02 Not yet published/i })).toBeVisible();
     await expect(page.getByText(/Not yet published/i).first()).toBeVisible();
@@ -93,17 +96,24 @@ test.describe('AXIOM Sprint 0.1A End-to-End Verification, Probes & Accessibility
     await page.getByRole('button', { name: /Lock Prediction & Reveal Output/i }).click();
     await expect(page.getByText(/Prediction matched exact Python output/i)).toBeVisible();
 
-    // Keyboard check 2: VariableMemoryVisualizer tablist ArrowRight / End / Home
-    const memVis = page.getByTestId('variable-memory-visualizer');
-    const memTabs = memVis.getByRole('tab');
-    await memTabs.nth(0).focus();
+    // Keyboard check 2: ProgramExecutionVisualizer tablist ArrowRight / End / Home in Chapter 1
+    const execVis = page.getByTestId('program-execution-visualizer');
+    const execTabs = execVis.getByRole('tab');
+    await execTabs.nth(0).focus();
     await page.keyboard.press('ArrowRight');
-    await expect(memTabs.nth(1)).toBeFocused();
-    await expect(memTabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(execTabs.nth(1)).toBeFocused();
+    await expect(execTabs.nth(1)).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('End');
-    await expect(memTabs.nth(2)).toBeFocused();
+    await expect(execTabs.nth(2)).toBeFocused();
     await page.keyboard.press('Home');
-    await expect(memTabs.nth(0)).toBeFocused();
+    await expect(execTabs.nth(0)).toBeFocused();
+
+    // Navigate to Chapter 5 (Mission Debrief) in Focus Mode for B-1 Quiz & Radiogroup checks
+    await page
+      .getByRole('navigation', { name: 'Chapter progress' })
+      .getByRole('button', { name: /5\.\s*Mission Debrief/i })
+      .click();
+    await expect(page.getByRole('heading', { name: 'Mission Debrief' })).toBeVisible();
 
     // B-1: Quiz option select -> Commit Answer -> locked -> switch to unseen variant v2
     const q1Group = page.getByRole('radiogroup', { name: /Question 1 \(v1\) options/i });

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useProgress } from '@/features/progress/ProgressContext';
 import { sharedPythonRuntime } from '@/features/python/pythonRuntime';
-import type { PythonRuntimeState } from '@/features/python/types';
+import type { PyodideDownloadProgress, PythonRuntimeState } from '@/features/python/types';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -27,11 +27,15 @@ export function AppShell({ children }: AppShellProps) {
   const [runtimeState, setRuntimeState] = useState<PythonRuntimeState>(
     () => sharedPythonRuntime.getState().state,
   );
+  const [downloadProgress, setDownloadProgress] = useState<PyodideDownloadProgress | null>(
+    () => sharedPythonRuntime.getDownloadProgress(),
+  );
   const location = useLocation();
 
   useEffect(() => {
-    return sharedPythonRuntime.subscribe((nextState) => {
+    return sharedPythonRuntime.subscribe((nextState, _detail, progress) => {
       setRuntimeState(nextState);
+      setDownloadProgress(progress ?? null);
     });
   }, []);
 
@@ -68,6 +72,19 @@ export function AppShell({ children }: AppShellProps) {
   const themeLabel =
     state.preferences.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
 
+  const workerStatusText =
+    runtimeState === 'idle'
+      ? 'Idle (loads on first Run)'
+      : runtimeState === 'loading'
+        ? downloadProgress?.percent !== null && downloadProgress?.percent !== undefined
+          ? `Loading Pyodide WASM (${downloadProgress.percent}%)`
+          : 'Loading Pyodide WASM...'
+        : runtimeState === 'running'
+          ? 'Executing Python 3...'
+          : runtimeState === 'ready'
+            ? 'Ready (isolated worker)'
+            : 'Runtime error (retry available)';
+
   return (
     <div className="app-shell">
       <a href="#main-content" className="skip-link">
@@ -85,9 +102,7 @@ export function AppShell({ children }: AppShellProps) {
                 AXIOM<span className="sr-only"> Mission Control</span>
               </span>
             </Link>
-            <span className="brand-subtitle">
-              AI Evaluation Academy · v0.1
-            </span>
+            <span className="brand-subtitle">Research Academy</span>
           </div>
 
           <nav className="primary-nav" aria-label="Primary navigation">
@@ -113,12 +128,12 @@ export function AppShell({ children }: AppShellProps) {
               {state.preferences.theme === 'dark' ? (
                 <>
                   <Sun size={14} aria-hidden="true" />
-                  <span className="mono">Light</span>
+                  <span>Light</span>
                 </>
               ) : (
                 <>
                   <Moon size={14} aria-hidden="true" />
-                  <span className="mono">Dark</span>
+                  <span>Dark</span>
                 </>
               )}
             </button>
@@ -149,8 +164,14 @@ export function AppShell({ children }: AppShellProps) {
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
-              <NavLink key={item.to} to={item.to} end={item.end} className="nav-link">
-                <Icon size={15} aria-hidden="true" />
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className="nav-link"
+                style={{ minHeight: '44px' }}
+              >
+                <Icon size={16} aria-hidden="true" />
                 <span>{item.label}</span>
               </NavLink>
             );
@@ -164,21 +185,8 @@ export function AppShell({ children }: AppShellProps) {
 
       <footer className="app-footer">
         <div className="app-footer-inner">
-          <span className="mono">
-            Storage: Local browser only (IndexedDB + localStorage mirror) · No cloud sync or live paid APIs active
-          </span>
-          <span className="mono">
-            Python 3 Worker:{' '}
-            {runtimeState === 'idle'
-              ? 'Idle (loads lazily on first Run)'
-              : runtimeState === 'loading'
-                ? 'Loading Pyodide WASM...'
-                : runtimeState === 'running'
-                  ? 'Executing...'
-                  : runtimeState === 'ready'
-                    ? 'Ready (isolated worker)'
-                    : 'Error (reset on next Run)'}
-          </span>
+          <span>Local-only browser storage (IndexedDB + localStorage) · No cloud sync</span>
+          <span className="mono">Python 3 Worker: {workerStatusText}</span>
         </div>
       </footer>
     </div>

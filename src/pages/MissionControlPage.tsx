@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   BookOpen,
+  Clock,
   Code2,
   FileCheck2,
   RotateCcw,
@@ -9,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   CURRICULUM_CATALOG,
+  PUBLISHED_LESSONS,
   getAllPublishedLabs,
   getAllPublishedObjectives,
 } from '@curriculum/index';
@@ -35,67 +37,107 @@ export function MissionControlPage() {
     (m) => m.status !== 'not_yet_published',
   ).length;
 
+  const activeLesson = PUBLISHED_LESSONS[0];
+  const estimatedMinutes = activeLesson?.estimateMinutes ?? 60;
+
   return (
     <div className="page-stack">
       <header className="page-header">
-        <div style={{ maxWidth: '72ch' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: '0.45rem' }}>
-            <span className="badge badge-accent">Mission Control · Sprint 0.1B</span>
+        <div style={{ maxWidth: '70ch' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 'var(--space-2)',
+              marginBottom: 'var(--space-2)',
+            }}
+          >
+            <span className="badge badge-accent">Mission Control</span>
             <span className="badge">Local Browser Persistence</span>
           </div>
           <h1>AXIOM Research Academy</h1>
           <p className="prose" style={{ marginBottom: 0 }}>
-            An interactive illustrated textbook, deterministic Python instrument bench, and
-            observable-evidence workbench for AI engineering and evaluation science.
+            An editorial textbook, live browser Python 3 instrument bench, and evidence-backed
+            mastery workspace for AI engineering and evaluation science.
           </p>
         </div>
       </header>
 
-      {/* One Dominant Next Mission Card */}
+      {/* Dominant Current Learning Activity / Resume Learning Card */}
       <section className="panel mission-next-card" aria-labelledby="next-action-heading">
         <div className="mission-next-grid">
-          <div style={{ maxWidth: '68ch' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: '0.5rem' }}>
+          <div style={{ maxWidth: '66ch' }}>
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 'var(--space-2)',
+                marginBottom: 'var(--space-2)',
+              }}
+            >
               <span className="badge badge-accent">{nextAction.badge}</span>
-              {dueReviewCount > 0 && (
+              <span className="badge">
+                <Clock size={12} aria-hidden="true" />
+                ~{estimatedMinutes} min lesson
+              </span>
+              {dueReviewCount > 0 ? (
                 <span className="badge badge-amber">
                   <RotateCcw size={12} aria-hidden="true" />
-                  {dueReviewCount} review due
+                  {dueReviewCount} scheduled review{dueReviewCount === 1 ? '' : 's'} due today
                 </span>
+              ) : (
+                <span className="badge">0 reviews due today</span>
               )}
             </div>
-            <h2 id="next-action-heading" style={{ marginBottom: '0.35rem' }}>
-              Next Mission: {nextAction.title}
+
+            <div className="editorial-meta" style={{ marginBottom: '0.2rem' }}>
+              Resume Learning · Where you are now
+            </div>
+            <h2 id="next-action-heading" style={{ marginBottom: 'var(--space-2)' }}>
+              {nextAction.title}
             </h2>
-            <p className="prose" style={{ marginBottom: 'var(--space-3)' }}>
+            <p className="prose" style={{ marginBottom: 'var(--space-4)' }}>
               {nextAction.description}
             </p>
 
-            {/* Compact Evidence Line (replaces SaaS KPI card walls) */}
+            {/* Concise Evidence Summary Strip (keeps E2E data-testid selectors cleanly) */}
             <div
               style={{
                 display: 'flex',
                 flexWrap: 'wrap',
                 gap: 'var(--space-4)',
-                fontSize: '0.84rem',
+                fontSize: '0.86rem',
                 color: 'var(--text-muted)',
               }}
             >
               <span>
                 Objectives demonstrated:{' '}
-                <strong className="mono tabular" style={{ color: 'var(--text-primary)' }} data-testid="telemetry-objectives">
+                <strong
+                  className="mono tabular"
+                  style={{ color: 'var(--text-primary)' }}
+                  data-testid="telemetry-objectives"
+                >
                   {demonstratedCount} / {publishedObjectives.length}
                 </strong>
               </span>
               <span>
                 Deterministic labs passed:{' '}
-                <strong className="mono tabular" style={{ color: 'var(--text-primary)' }} data-testid="telemetry-labs">
+                <strong
+                  className="mono tabular"
+                  style={{ color: 'var(--text-primary)' }}
+                  data-testid="telemetry-labs"
+                >
                   {labsPassedCount} / {publishedLabs.length}
                 </strong>
               </span>
               <span>
-                Review queue:{' '}
-                <strong className="mono tabular" style={{ color: 'var(--text-primary)' }} data-testid="telemetry-reviews">
+                Today&apos;s reviews:{' '}
+                <strong
+                  className="mono tabular"
+                  style={{ color: 'var(--text-primary)' }}
+                  data-testid="telemetry-reviews"
+                >
                   {dueReviewCount} due
                 </strong>
               </span>
@@ -133,10 +175,10 @@ export function MissionControlPage() {
         </div>
       </section>
 
-      {/* Connected 12-Module SVG Prerequisite Map + 5-Capability Mastery Summary */}
+      {/* Humane 5-Competency Dimensions + 12-Module Journey Map */}
       <MissionMap />
 
-      {/* Secondary Compact Sprint Scope & Scientific Integrity Footer Card */}
+      {/* Quiet Local Integrity Notice */}
       <section className="panel-recessed" aria-labelledby="scope-notice-heading">
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 'var(--space-3)' }}>
           <ShieldCheck
@@ -147,13 +189,12 @@ export function MissionControlPage() {
           />
           <div>
             <h3 id="scope-notice-heading" style={{ fontSize: '0.95rem', marginBottom: '0.2rem' }}>
-              Sprint 0.1 Scope &amp; Scientific Integrity Notice
+              Local Sandbox &amp; Scientific Integrity
             </h3>
-            <p style={{ margin: 0, fontSize: '0.85rem' }}>
-              Runs 100% locally in your browser without paid API keys or cloud sync. Learner Python
-              code executes inside an opaque-origin sandboxed iframe with Pyodide 0.29.5, per-case
-              namespace isolation, a 5-second timeout, and a 16 KB output cap. All datasets are
-              synthetic and non-clinical.
+            <p style={{ margin: 0, fontSize: '0.86rem' }}>
+              Everything runs locally in your browser without paid APIs or cloud sync. Python code
+              executes inside an opaque-origin sandboxed iframe with Pyodide 0.29.5, per-case
+              namespace isolation, a 5-second timeout, and a 16 KB output cap.
             </p>
           </div>
         </div>

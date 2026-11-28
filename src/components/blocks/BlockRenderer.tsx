@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, Suspense, lazy, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -20,10 +20,6 @@ import { MisconceptionQuiz } from '@/components/lesson/MisconceptionQuiz';
 import { EditableExperiment } from '@/components/lesson/EditableExperiment';
 import { UnderstandingCheck } from '@/components/lesson/UnderstandingCheck';
 import { PythonLabWorkspace } from '@/components/labs/PythonLabWorkspace';
-import { VariableMemoryVisualizer } from '@/components/visuals/VariableMemoryVisualizer';
-import { ExecutionTraceStepper } from '@/components/visuals/ExecutionTraceStepper';
-import { NameBindingStepper } from '@/components/visuals/NameBindingStepper';
-import { TypeConversionPlayground } from '@/components/visuals/TypeConversionPlayground';
 import {
   resolveLessonBlocks,
   type BlockType,
@@ -37,8 +33,36 @@ import {
   type TransferProblemBlock,
 } from './registry';
 
+const NameBindingStepper = lazy(() =>
+  import('@/components/visuals/NameBindingStepper').then((m) => ({
+    default: m.NameBindingStepper,
+  })),
+);
+const TypeConversionPlayground = lazy(() =>
+  import('@/components/visuals/TypeConversionPlayground').then((m) => ({
+    default: m.TypeConversionPlayground,
+  })),
+);
+const ProgramExecutionVisualizer = lazy(() =>
+  import('@/components/visuals/ProgramExecutionVisualizer').then((m) => ({
+    default: m.ProgramExecutionVisualizer,
+  })),
+);
+const VariableMemoryVisualizer = lazy(() =>
+  import('@/components/visuals/VariableMemoryVisualizer').then((m) => ({
+    default: m.VariableMemoryVisualizer,
+  })),
+);
+const ExecutionTraceStepper = lazy(() =>
+  import('@/components/visuals/ExecutionTraceStepper').then((m) => ({
+    default: m.ExecutionTraceStepper,
+  })),
+);
+
 export interface BlockRendererProps {
   lesson: LessonPackWithBlocks;
+  blockIds?: string[];
+  narrativeBlockIds?: string[];
   excludeTypes?: BlockType[];
   onlyTypes?: BlockType[];
   showNarrativeBlocks?: boolean;
@@ -188,6 +212,19 @@ function ObjectiveCardView({
   );
 }
 
+function VisualInstrumentFallback({ title }: { title: string }) {
+  return (
+    <div
+      className="panel-recessed"
+      role="status"
+      aria-live="polite"
+      style={{ padding: 'var(--space-4)', color: 'var(--text-muted)', fontSize: '0.88rem' }}
+    >
+      Loading interactive visual instrument: {title}...
+    </div>
+  );
+}
+
 function MechanismStepperView({ block }: { block: MechanismStepperBlock }) {
   return (
     <section id={block.id} data-block-type={block.type} aria-label={block.title}>
@@ -201,30 +238,41 @@ function MechanismStepperView({ block }: { block: MechanismStepperBlock }) {
         </p>
       </div>
 
-      {block.component === 'name_binding_stepper' && (
-        <NameBindingStepper defaultScenarioId={block.defaultScenarioId} />
-      )}
-      {block.component === 'type_conversion_playground' && (
-        <TypeConversionPlayground defaultScenarioId={block.defaultScenarioId} />
-      )}
-      {block.component === 'variable_memory_visualizer' && (
-        <VariableMemoryVisualizer defaultScenarioId={block.defaultScenarioId} />
-      )}
-      {block.component === 'execution_trace_stepper' && (
-        <ExecutionTraceStepper defaultScenarioId={block.defaultScenarioId} />
-      )}
+      <Suspense fallback={<VisualInstrumentFallback title={block.title} />}>
+        {block.component === 'name_binding_stepper' && (
+          <NameBindingStepper defaultScenarioId={block.defaultScenarioId} />
+        )}
+        {block.component === 'type_conversion_playground' && (
+          <TypeConversionPlayground defaultScenarioId={block.defaultScenarioId} />
+        )}
+        {block.component === 'program_execution_visualizer' && (
+          <ProgramExecutionVisualizer defaultScenarioId={block.defaultScenarioId} />
+        )}
+        {block.component === 'variable_memory_visualizer' && (
+          <VariableMemoryVisualizer defaultScenarioId={block.defaultScenarioId} />
+        )}
+        {block.component === 'execution_trace_stepper' && (
+          <ExecutionTraceStepper defaultScenarioId={block.defaultScenarioId} />
+        )}
+      </Suspense>
     </section>
   );
 }
 
-function NarrativeSectionView({ lesson }: { lesson: LessonPack }) {
-  if (lesson.narrativeBlocks.length === 0) return null;
+function NarrativeBlockList({
+  blocks,
+  sectionId,
+}: {
+  blocks: LessonPack['narrativeBlocks'];
+  sectionId?: string;
+}) {
+  if (blocks.length === 0) return null;
 
   return (
-    <section id="concepts-heading" className="panel" aria-label="Conceptual explanations">
+    <section id={sectionId} className="panel" aria-label="Conceptual explanations">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-        {lesson.narrativeBlocks.map((nb) => (
-          <div key={nb.id} className="prose">
+        {blocks.map((nb) => (
+          <div key={nb.id} id={nb.id} className="prose">
             <h2>{nb.heading}</h2>
             {nb.paragraphs.map((p, idx) => (
               <p key={idx}>
@@ -656,20 +704,71 @@ function QuickReferenceView({
   );
 }
 
+function getBlockNarrativeIds(block: InstructionalBlock): string[] {
+  if (
+    block.type === 'mission_hook' ||
+    block.type === 'mechanism_stepper' ||
+    block.type === 'editable_experiment'
+  ) {
+    return block.narrativeBlockIds ?? [];
+  }
+  return [];
+}
+
 export function BlockRenderer({
   lesson,
+  blockIds,
+  narrativeBlockIds,
   excludeTypes,
   onlyTypes,
   showNarrativeBlocks,
 }: BlockRendererProps) {
   const allBlocks = resolveLessonBlocks(lesson);
-  const filteredBlocks = allBlocks.filter((b) => {
+
+  const orderedBlocks = (() => {
+    if (!blockIds) return allBlocks;
+    const byId = new Map(allBlocks.map((b) => [b.id, b]));
+    return blockIds
+      .map((id) => byId.get(id))
+      .filter((b): b is InstructionalBlock => b !== undefined);
+  })();
+
+  const filteredBlocks = orderedBlocks.filter((b) => {
     if (onlyTypes && !onlyTypes.includes(b.type)) return false;
     if (excludeTypes && excludeTypes.includes(b.type)) return false;
     return true;
   });
 
-  const shouldShowNarrative = showNarrativeBlocks ?? !onlyTypes;
+  // Collect all narrative block IDs explicitly claimed by blocks in the lesson
+  const claimedNarrativeIds = new Set<string>();
+  for (const b of allBlocks) {
+    for (const nId of getBlockNarrativeIds(b)) {
+      claimedNarrativeIds.add(nId);
+    }
+  }
+
+  const narrativeById = new Map(lesson.narrativeBlocks.map((nb) => [nb.id, nb]));
+  const renderedInlineIds = new Set<string>();
+  for (const b of filteredBlocks) {
+    for (const nId of getBlockNarrativeIds(b)) {
+      renderedInlineIds.add(nId);
+    }
+  }
+
+  const explicitPropNarratives = narrativeBlockIds
+    ? narrativeBlockIds
+        .filter((id) => !renderedInlineIds.has(id))
+        .map((id) => narrativeById.get(id))
+        .filter((nb): nb is LessonPack['narrativeBlocks'][number] => nb !== undefined)
+    : [];
+
+  const unclaimedNarratives = lesson.narrativeBlocks.filter(
+    (nb) => !claimedNarrativeIds.has(nb.id) && !renderedInlineIds.has(nb.id),
+  );
+
+  // Backward-compatible default: render unclaimed narrativeBlocks when not scoped to blockIds
+  const shouldShowLegacyNarrative =
+    showNarrativeBlocks ?? (!onlyTypes && !blockIds && unclaimedNarratives.length > 0);
 
   // Map labId -> rendered independent_lab block ID to avoid duplicating workspace in transfer_problem
   const labBlockIdByLabId = new Map<string, string>();
@@ -689,9 +788,25 @@ export function BlockRenderer({
   })();
 
   const renderSingleBlock = (block: InstructionalBlock) => {
+    const scopedIds = getBlockNarrativeIds(block);
+    const scopedNarratives = scopedIds
+      .map((id) => narrativeById.get(id))
+      .filter((nb): nb is LessonPack['narrativeBlocks'][number] => nb !== undefined);
+
+    const wrapWithScopedNarratives = (node: React.ReactNode, placeAfter: boolean) => {
+      if (scopedNarratives.length === 0) return node;
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+          {!placeAfter && <NarrativeBlockList blocks={scopedNarratives} />}
+          {node}
+          {placeAfter && <NarrativeBlockList blocks={scopedNarratives} />}
+        </div>
+      );
+    };
+
     switch (block.type) {
       case 'mission_hook':
-        return <MissionHookView block={block} />;
+        return wrapWithScopedNarratives(<MissionHookView block={block} />, true);
 
       case 'objective_card':
         return <ObjectiveCardView block={block} lesson={lesson} />;
@@ -704,10 +819,10 @@ export function BlockRenderer({
         );
 
       case 'mechanism_stepper':
-        return <MechanismStepperView block={block} />;
+        return wrapWithScopedNarratives(<MechanismStepperView block={block} />, false);
 
       case 'editable_experiment':
-        return (
+        return wrapWithScopedNarratives(
           <EditableExperiment
             id={block.id}
             title={block.title}
@@ -715,7 +830,8 @@ export function BlockRenderer({
             prompt={block.prompt}
             presets={block.presets}
             starterCode={block.starterCode}
-          />
+          />,
+          false,
         );
 
       case 'worked_example':
@@ -788,12 +904,17 @@ export function BlockRenderer({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-      {shouldShowNarrative && narrativeAnchorIndex < 0 && <NarrativeSectionView lesson={lesson} />}
+      {explicitPropNarratives.length > 0 && (
+        <NarrativeBlockList blocks={explicitPropNarratives} />
+      )}
+      {shouldShowLegacyNarrative && narrativeAnchorIndex < 0 && (
+        <NarrativeBlockList blocks={unclaimedNarratives} sectionId="concepts-heading" />
+      )}
       {filteredBlocks.map((block, idx) => (
         <Fragment key={block.id}>
           {renderSingleBlock(block)}
-          {shouldShowNarrative && idx === narrativeAnchorIndex && (
-            <NarrativeSectionView lesson={lesson} />
+          {shouldShowLegacyNarrative && idx === narrativeAnchorIndex && (
+            <NarrativeBlockList blocks={unclaimedNarratives} sectionId="concepts-heading" />
           )}
         </Fragment>
       ))}

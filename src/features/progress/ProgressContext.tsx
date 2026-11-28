@@ -537,8 +537,11 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
     (labId: string, code: string) => {
       commit(
         (prev) => {
-          const current = ensureLabRecord(prev.labs, labId, code);
-          if ((current.currentCode ?? current.latestCode) === code) return prev;
+          const existing = prev.labs[labId];
+          if (existing && (existing.currentCode ?? existing.latestCode) === code) {
+            return prev;
+          }
+          const current = existing ?? ensureLabRecord(prev.labs, labId, code);
           return {
             ...prev,
             labs: {

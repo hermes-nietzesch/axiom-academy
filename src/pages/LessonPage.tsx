@@ -2,25 +2,37 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  ArrowRight,
   BookOpen,
   CheckCircle2,
+  Circle,
   Clock,
   Columns2,
   Lock,
   NotebookPen,
   PanelLeft,
   Play,
+  RotateCcw,
   Square,
   Terminal,
   X,
 } from 'lucide-react';
-import { getLessonByIds, getModuleById } from '@curriculum/index';
+import {
+  getLessonByIds,
+  getModuleById,
+  resolveLessonChapters,
+  type LessonChapter,
+} from '@curriculum/index';
+import type { CompetencyDimension } from '@/features/progress/types';
 import { useProgress } from '@/features/progress/ProgressContext';
-import { getEffectiveObjectiveStatus } from '@/features/review/scheduler';
+import {
+  COMPETENCY_DIMENSIONS,
+  getEffectiveObjectiveStatus,
+} from '@/features/review/scheduler';
 import { sharedPythonRuntime } from '@/features/python/pythonRuntime';
+import { InlineCodeText } from '@/components/common/InlineCodeText';
 import { BlockRenderer } from '@/components/blocks/BlockRenderer';
 import {
-  BLOCK_REGISTRY,
   resolveLessonBlocks,
   type LessonPackWithBlocks,
 } from '@/components/blocks/registry';
@@ -29,16 +41,75 @@ import { PythonCodeEditor } from '@/components/labs/PythonCodeEditor';
 
 type LessonViewMode = 'focus' | 'workbench';
 
+interface LessonReadingPosition {
+  activeChapterId: string;
+  scrollY: number;
+  mode: LessonViewMode;
+}
+
+const READING_POS_STORAGE_KEY = 'axiom_lesson_reading_pos_v1';
 const VIEW_MODE_STORAGE_KEY = 'axiom_lesson_view_mode';
 const SPLIT_STORAGE_KEY = 'axiom_lesson_workbench_split';
 const DEFAULT_SCRATCH_CODE =
   'raw = " 84.5 "\nscore = float(raw)\nprint(score, type(score).__name__, score == 84.5)\n';
 
-function readStoredViewMode(): LessonViewMode {
+const DEBRIEF_DIMENSION_LABELS: Record<CompetencyDimension, string> = {
+  recognition: 'Recognition',
+  understanding: 'Understanding',
+  implementation: 'Independent Implementation',
+  transfer: 'Transfer',
+  retention: 'Retention',
+};
+
+function readReadingPositionsMap(): Record<string, LessonReadingPosition> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(READING_POS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== 'object' || parsed === null) return {};
+    return parsed as Record<string, LessonReadingPosition>;
+  } catch {
+    return {};
+  }
+}
+
+function readLessonReadingPosition(lessonId: string): LessonReadingPosition | null {
+  const map = readReadingPositionsMap();
+  const entry = map[lessonId];
+  if (!entry || typeof entry !== 'object') return null;
+  const mode: LessonViewMode = entry.mode === 'workbench' ? 'workbench' : 'focus';
+  const scrollY =
+    typeof entry.scrollY === 'number' && Number.isFinite(entry.scrollY) && entry.scrollY >= 0
+      ? Math.round(entry.scrollY)
+      : 0;
+  const activeChapterId =
+    typeof entry.activeChapterId === 'string' ? entry.activeChapterId : '';
+  return { activeChapterId, scrollY, mode };
+}
+
+function writeLessonReadingPosition(lessonId: string, pos: LessonReadingPosition): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const map = readReadingPositionsMap();
+    map[lessonId] = {
+      activeChapterId: pos.activeChapterId,
+      scrollY: Math.max(0, Math.round(pos.scrollY)),
+      mode: pos.mode,
+    };
+    window.localStorage.setItem(READING_POS_STORAGE_KEY, JSON.stringify(map));
+    window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, pos.mode);
+  } catch {
+    /* ignore localStorage quota or privacy mode errors */
+  }
+}
+
+function readFallbackViewMode(): LessonViewMode {
   if (typeof window === 'undefined') return 'focus';
   try {
-    const raw = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
-    return raw === 'workbench' ? 'workbench' : 'focus';
+    return window.localStorage.getItem(VIEW_MODE_STORAGE_KEY) === 'workbench'
+      ? 'workbench'
+      : 'focus';
   } catch {
     return 'focus';
   }
@@ -48,7 +119,7 @@ function readStoredSplitPercent(): number {
   if (typeof window === 'undefined') return 48;
   try {
     const raw = Number(window.localStorage.getItem(SPLIT_STORAGE_KEY));
-    if (Number.isFinite(raw) && raw >= 34 && raw <= 66) return Math.round(raw);
+    if (Number.isFinite(raw) && raw >= 35 && raw <= 68) return Math.round(raw);
     return 48;
   } catch {
     return 48;
@@ -64,13 +135,34 @@ export function LessonPage() {
   const { module: moduleId = 'M01', lesson: lessonId = 'M01-L01' } = useParams();
   const mod = getModuleById(moduleId);
   const lesson = getLessonByIds(moduleId, lessonId) as LessonPackWithBlocks | undefined;
-  const { state, saveLessonNote } = useProgress();
+  const { state, saveLessonNote, getObjectiveDimensions } = useProgress();
 
-  const [viewMode, setViewMode] = useState<LessonViewMode>(() => readStoredViewMode());
+  const chapters = useMemo<LessonChapter[]>(
+    () => (lesson ? resolveLessonChapters(lesson) : []),
+    [lesson],
+  );
+
+  const initialPos = useMemo(
+    () => readLessonReadingPosition(lessonId),
+    [lessonId],
+  );
+
+  const [viewMode, setViewMode] = useState<LessonViewMode>(
+    () => initialPos?.mode ?? readFallbackViewMode(),
+  );
+  const [activeChapterId, setActiveChapterId] = useState<string>(() => {
+    if (
+      initialPos?.activeChapterId &&
+      chapters.some((c) => c.id === initialPos.activeChapterId)
+    ) {
+      return initialPos.activeChapterId;
+    }
+    return chapters[0]?.id ?? '';
+  });
+
   const [curriculumOpen, setCurriculumOpen] = useState<boolean>(() => isDesktopWide());
   const [notesOpen, setNotesOpen] = useState<boolean>(false);
   const [splitPercent, setSplitPercent] = useState<number>(() => readStoredSplitPercent());
-  const [activeAnchor, setActiveAnchor] = useState<string>('');
   const [activeLabIndex, setActiveLabIndex] = useState<number>(0);
   const [workbenchRightTab, setWorkbenchRightTab] = useState<'lab' | 'notes'>('lab');
 
@@ -78,12 +170,19 @@ export function LessonPage() {
   const [scratchOut, setScratchOut] = useState<string>('');
   const [scratchBusy, setScratchBusy] = useState<boolean>(false);
 
-  const pendingAnchorRestoreRef = useRef<{ anchorId: string; fallbackY: number } | null>(null);
+  const pendingScrollRestoreRef = useRef<number | null>(
+    initialPos && initialPos.scrollY > 0 ? initialPos.scrollY : null,
+  );
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const workbenchContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const blocks = useMemo(() => (lesson ? resolveLessonBlocks(lesson) : []), [lesson]);
+  const activeChapterIndex = Math.max(
+    0,
+    chapters.findIndex((c) => c.id === activeChapterId),
+  );
+  const activeChapter = chapters[activeChapterIndex] ?? chapters[0];
 
-  // Collapse curriculum drawer automatically when crossing below mobile/tablet breakpoint
+  // Collapse chapter sidebar automatically below desktop/tablet breakpoint
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(max-width: 959px)');
@@ -99,19 +198,81 @@ export function LessonPage() {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
+  // Reconcile state when navigating to a different lessonId
   useEffect(() => {
     setActiveLabIndex(0);
-    setActiveAnchor(blocks[0]?.id ?? '');
-  }, [lessonId, blocks]);
-
-  // Persist UI preferences cleanly
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, viewMode);
-    } catch {
-      /* ignore localStorage quota/privacy errors */
+    const saved = readLessonReadingPosition(lessonId);
+    if (saved) {
+      setViewMode(saved.mode);
+      if (chapters.some((c) => c.id === saved.activeChapterId)) {
+        setActiveChapterId(saved.activeChapterId);
+      } else if (chapters[0]) {
+        setActiveChapterId(chapters[0].id);
+      }
+      pendingScrollRestoreRef.current = saved.scrollY > 0 ? saved.scrollY : null;
+    } else if (chapters[0]) {
+      setActiveChapterId(chapters[0].id);
+      pendingScrollRestoreRef.current = null;
     }
-  }, [viewMode]);
+  }, [lessonId, chapters]);
+
+  // Sync activeLabIndex when activeChapter introduces a specific lab block
+  useEffect(() => {
+    if (!lesson || !activeChapter) return;
+    const chapterBlockSet = new Set(activeChapter.blockIds);
+    const chapterLabBlock = resolveLessonBlocks(lesson).find(
+      (b) => chapterBlockSet.has(b.id) && b.type === 'independent_lab',
+    );
+    if (chapterLabBlock && chapterLabBlock.type === 'independent_lab') {
+      const idx = lesson.independentExercise.findIndex(
+        (lab) => lab.id === chapterLabBlock.labId,
+      );
+      if (idx >= 0) {
+        setActiveLabIndex(idx);
+      }
+    }
+  }, [lesson, activeChapter]);
+
+  // Persist reading position on chapter or mode change
+  useEffect(() => {
+    if (!lesson || !activeChapter) return;
+    const currentY = typeof window !== 'undefined' ? window.scrollY : 0;
+    writeLessonReadingPosition(lesson.lessonId, {
+      activeChapterId: activeChapter.id,
+      scrollY: pendingScrollRestoreRef.current ?? currentY,
+      mode: viewMode,
+    });
+  }, [lesson, activeChapter, viewMode]);
+
+  // Persist scrollY (debounced) + flush on pagehide
+  useEffect(() => {
+    if (!lesson || !activeChapter || typeof window === 'undefined') return;
+    const persistNow = () => {
+      writeLessonReadingPosition(lesson.lessonId, {
+        activeChapterId: activeChapter.id,
+        scrollY: window.scrollY,
+        mode: viewMode,
+      });
+    };
+
+    const onScroll = () => {
+      if (scrollSaveTimerRef.current !== null) {
+        clearTimeout(scrollSaveTimerRef.current);
+      }
+      scrollSaveTimerRef.current = setTimeout(persistNow, 150);
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('pagehide', persistNow);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('pagehide', persistNow);
+      if (scrollSaveTimerRef.current !== null) {
+        clearTimeout(scrollSaveTimerRef.current);
+        scrollSaveTimerRef.current = null;
+      }
+    };
+  }, [lesson, activeChapter, viewMode]);
 
   useEffect(() => {
     try {
@@ -121,54 +282,36 @@ export function LessonPage() {
     }
   }, [splitPercent]);
 
-  // Track currently visible section anchor for TOC highlight & Focus<->Workbench preservation
-  useEffect(() => {
-    if (!lesson || blocks.length === 0 || typeof IntersectionObserver === 'undefined') return;
-    const elements = blocks
-      .map((b) => document.getElementById(b.id))
-      .filter((el): el is HTMLElement => el !== null);
-    if (elements.length === 0) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible.length > 0 && visible[0].target.id) {
-          setActiveAnchor(visible[0].target.id);
-        }
-      },
-      { rootMargin: '-80px 0px -65% 0px', threshold: 0.01 },
-    );
-
-    for (const el of elements) observer.observe(el);
-    return () => observer.disconnect();
-  }, [lesson, blocks, viewMode]);
-
-  // Restore active anchor or scroll offset after switching Focus <-> Workbench
+  // Restore saved scroll offset after initial mount or Focus <-> Workbench switch
   useLayoutEffect(() => {
-    const pending = pendingAnchorRestoreRef.current;
-    if (!pending) return;
-    pendingAnchorRestoreRef.current = null;
-
-    const targetEl = pending.anchorId ? document.getElementById(pending.anchorId) : null;
-    if (targetEl && pending.fallbackY > 120) {
-      targetEl.scrollIntoView({ block: 'start', behavior: 'auto' });
-    } else if (pending.fallbackY > 0) {
-      window.scrollTo({ top: pending.fallbackY, behavior: 'auto' });
+    const targetY = pendingScrollRestoreRef.current;
+    if (targetY === null) return;
+    pendingScrollRestoreRef.current = null;
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: targetY, behavior: 'auto' });
     }
-  }, [viewMode]);
+  }, [viewMode, activeChapterId]);
+
+  const handleSelectChapter = useCallback(
+    (nextChapterId: string) => {
+      if (!nextChapterId || nextChapterId === activeChapter?.id) return;
+      pendingScrollRestoreRef.current = 0;
+      setActiveChapterId(nextChapterId);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    },
+    [activeChapter?.id],
+  );
 
   const handleSwitchViewMode = useCallback(
     (nextMode: LessonViewMode) => {
       if (nextMode === viewMode) return;
-      pendingAnchorRestoreRef.current = {
-        anchorId: activeAnchor,
-        fallbackY: typeof window !== 'undefined' ? window.scrollY : 0,
-      };
+      pendingScrollRestoreRef.current =
+        typeof window !== 'undefined' ? window.scrollY : 0;
       setViewMode(nextMode);
     },
-    [activeAnchor, viewMode],
+    [viewMode],
   );
 
   const handleSplitterPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -179,7 +322,7 @@ export function LessonPage() {
     const onMove = (ev: PointerEvent) => {
       if (rect.width <= 0) return;
       const pct = ((ev.clientX - rect.left) / rect.width) * 100;
-      setSplitPercent(Math.round(Math.max(34, Math.min(66, pct))));
+      setSplitPercent(Math.round(Math.max(35, Math.min(68, pct))));
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
@@ -228,21 +371,41 @@ export function LessonPage() {
     );
   }
 
-  const tocItems = blocks.map((b, idx) => ({
-    id: b.id,
-    label:
-      'title' in b && typeof b.title === 'string' && b.title.length > 0
-        ? b.title
-        : BLOCK_REGISTRY[b.type].label,
-    step: idx + 1,
-    typeLabel: BLOCK_REGISTRY[b.type].label,
-  }));
+  const isChapterDemonstrated = (ch: LessonChapter): boolean =>
+    ch.objectiveIds.every(
+      (objId) => getEffectiveObjectiveStatus(state.objectives[objId]) === 'demonstrated',
+    );
 
-  const curriculumDrawerContent = (
+  // Mission Debrief 5-dimension summary across lesson objectives
+  const lessonDebriefSummary = COMPETENCY_DIMENSIONS.map((dim) => {
+    let required = 0;
+    let satisfied = 0;
+    for (const obj of lesson.objectives) {
+      if (!obj.evidenceRequirements[dim]) continue;
+      required += 1;
+      if (getObjectiveDimensions(obj.id).dimensions[dim]) {
+        satisfied += 1;
+      }
+    }
+    return {
+      dim,
+      label: DEBRIEF_DIMENSION_LABELS[dim],
+      required,
+      satisfied,
+    };
+  });
+
+  const isFinalChapter =
+    Boolean(activeChapter) && activeChapter.number === chapters.length;
+  const prevChapter = activeChapterIndex > 0 ? chapters[activeChapterIndex - 1] : null;
+  const nextChapter =
+    activeChapterIndex < chapters.length - 1 ? chapters[activeChapterIndex + 1] : null;
+
+  const chapterSidebarContent = (
     <aside
-      id="lesson-curriculum-drawer"
-      className="lesson-drawer"
-      aria-label="Curriculum outline and observable objectives"
+      id="lesson-chapter-sidebar"
+      className="chapter-nav-rail"
+      aria-label="Chapter navigation and lesson objectives"
     >
       <div
         style={{
@@ -253,41 +416,65 @@ export function LessonPage() {
           marginBottom: 'var(--space-3)',
         }}
       >
-        <span className="telemetry-label">Curriculum &amp; Objectives</span>
+        <span className="telemetry-label">Chapters ({chapters.length})</span>
         <button
           type="button"
           className="btn btn-sm"
           onClick={() => setCurriculumOpen(false)}
-          aria-label="Close curriculum drawer"
+          aria-label="Close chapter navigation sidebar"
         >
           <X size={14} aria-hidden="true" />
         </button>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-        <div>
-          <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.4rem' }}>
-            Lesson Sections
-          </div>
-          <nav
-            aria-label="Lesson sections"
-            style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}
-          >
-            {tocItems.map((item) => (
-              <a
-                key={item.id}
-                href={`#${item.id}`}
-                className={`lesson-toc-link ${activeAnchor === item.id ? 'active' : ''}`}
-                onClick={() => setActiveAnchor(item.id)}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+        <nav aria-label="Lesson chapters" style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+          {chapters.map((ch) => {
+            const isCurrent = ch.id === activeChapter?.id;
+            const chDone = isChapterDemonstrated(ch);
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                className={`lesson-toc-link ${isCurrent ? 'active' : ''}`}
+                aria-current={isCurrent ? 'step' : undefined}
+                onClick={() => handleSelectChapter(ch.id)}
+                style={{
+                  background: isCurrent ? 'var(--accent-soft)' : 'transparent',
+                  border: 'none',
+                  borderLeft: isCurrent
+                    ? '2px solid var(--accent-primary)'
+                    : '2px solid transparent',
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  width: '100%',
+                  padding: '0.5rem 0.65rem',
+                }}
               >
-                <span className="mono" style={{ fontSize: '0.72rem', marginRight: '0.35rem', color: 'var(--text-muted)' }}>
-                  {String(item.step).padStart(2, '0')}
-                </span>
-                <span>{item.typeLabel}</span>
-              </a>
-            ))}
-          </nav>
-        </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    marginBottom: '0.15rem',
+                  }}
+                >
+                  <span className="mono" style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                    Chapter {ch.number} · ~{ch.estimatedMinutes}m
+                  </span>
+                  {chDone && <CheckCircle2 size={13} color="var(--pass)" aria-hidden="true" />}
+                </div>
+                <div style={{ fontWeight: isCurrent ? 600 : 500, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+                  {ch.title}
+                </div>
+                <div style={{ fontSize: '0.77rem', color: 'var(--text-muted)', lineHeight: 1.4, marginTop: '0.15rem' }}>
+                  <InlineCodeText text={ch.summary} />
+                </div>
+              </button>
+            );
+          })}
+        </nav>
 
         <div>
           <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.45rem' }}>
@@ -334,7 +521,7 @@ export function LessonPage() {
                     </span>
                   </div>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                    {obj.observableSkill}
+                    <InlineCodeText text={obj.observableSkill} />
                   </div>
                 </li>
               );
@@ -450,6 +637,173 @@ export function LessonPage() {
     </div>
   );
 
+  const chapterStepper = (
+    <nav className="chapter-stepper" aria-label="Chapter progress">
+      {chapters.map((ch) => {
+        const isActive = ch.id === activeChapter?.id;
+        const isDone = isChapterDemonstrated(ch);
+        return (
+          <button
+            key={ch.id}
+            type="button"
+            className={`chapter-stepper-item ${isActive ? 'active' : ''} ${
+              isDone && !isActive ? 'completed' : ''
+            }`}
+            aria-current={isActive ? 'step' : undefined}
+            onClick={() => handleSelectChapter(ch.id)}
+          >
+            <span className="mono" style={{ fontSize: '0.78rem' }}>
+              {ch.number}.
+            </span>
+            <span>{ch.shortLabel}</span>
+            {isDone && <CheckCircle2 size={13} aria-hidden="true" />}
+          </button>
+        );
+      })}
+    </nav>
+  );
+
+  const missionDebriefHeaderCard = isFinalChapter && (
+    <section
+      className="panel panel-accent"
+      aria-labelledby="mission-debrief-summary-heading"
+    >
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 'var(--space-2)',
+          marginBottom: 'var(--space-2)',
+        }}
+      >
+        <span className="badge badge-accent">Mission Debrief · Evidence Snapshot</span>
+        <span className="editorial-meta">
+          {lesson.lessonId} across {lesson.objectives.length} objectives
+        </span>
+      </div>
+      <h2 id="mission-debrief-summary-heading" style={{ marginBottom: '0.35rem' }}>
+        Your Demonstrated Competencies So Far
+      </h2>
+      <div className="capability-strip" style={{ marginBottom: 'var(--space-3)' }}>
+        {lessonDebriefSummary.map((item) => {
+          const metAll = item.required > 0 && item.satisfied === item.required;
+          return (
+            <div
+              key={item.dim}
+              className={`capability-pill ${metAll ? 'satisfied' : ''}`}
+            >
+              <div className="capability-pill-head">
+                <span style={{ fontSize: '0.78rem' }}>{item.label}</span>
+                {metAll ? (
+                  <CheckCircle2 size={13} color="var(--pass)" aria-hidden="true" />
+                ) : (
+                  <Circle size={12} color="var(--text-muted)" aria-hidden="true" />
+                )}
+              </div>
+              <div className="capability-pill-meta">
+                {item.satisfied}/{item.required} objectives
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="callout callout-caution">
+        <div className="callout-title">Retention Reality Check</div>
+        <p style={{ margin: 0, fontSize: '0.88rem' }}>
+          Completing this lesson in one sitting demonstrates initial performance,{' '}
+          <strong>not</strong> long-term retention. Durable mastery requires delayed recall without
+          hints across spaced review intervals ({lesson.reviewIntervalsDays.join(', ')} days).
+        </p>
+      </div>
+    </section>
+  );
+
+  const chapterEndBlock = activeChapter && (
+    <section className="panel" aria-label="Chapter wrap-up and navigation">
+      {activeChapter.keyTakeaways && activeChapter.keyTakeaways.length > 0 && (
+        <div style={{ marginBottom: 'var(--space-4)' }}>
+          <div className="telemetry-label" style={{ marginBottom: 'var(--space-2)' }}>
+            Chapter {activeChapter.number} Key Takeaways
+          </div>
+          <ul style={{ margin: 0, paddingLeft: '1.25rem', color: 'var(--text-secondary)' }}>
+            {activeChapter.keyTakeaways.map((tk, idx) => (
+              <li key={idx} style={{ marginBottom: '0.35rem' }}>
+                <InlineCodeText text={tk} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {activeChapter.deepDive && (
+        <details
+          className="panel-recessed"
+          style={{ marginBottom: 'var(--space-4)' }}
+        >
+          <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}>
+            Deep Dive: {activeChapter.deepDive.title}
+          </summary>
+          <p style={{ marginTop: 'var(--space-2)', marginBottom: 0, fontSize: '0.9rem' }}>
+            <InlineCodeText text={activeChapter.deepDive.body} />
+          </p>
+        </details>
+      )}
+
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 'var(--space-3)',
+          paddingTop: 'var(--space-3)',
+          borderTop: '1px solid var(--border-subtle)',
+        }}
+      >
+        {prevChapter ? (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => handleSelectChapter(prevChapter.id)}
+          >
+            <ArrowLeft size={15} aria-hidden="true" />
+            <span>
+              Previous: {prevChapter.number}. {prevChapter.shortLabel}
+            </span>
+          </button>
+        ) : (
+          <span className="editorial-meta">Chapter 1 of {chapters.length}</span>
+        )}
+
+        {nextChapter ? (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => handleSelectChapter(nextChapter.id)}
+          >
+            <span>
+              Next: {nextChapter.number}. {nextChapter.shortLabel}
+            </span>
+            <ArrowRight size={15} aria-hidden="true" />
+          </button>
+        ) : (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+            <Link to="/review" className="btn btn-primary">
+              <RotateCcw size={15} aria-hidden="true" />
+              <span>Open Review Schedule</span>
+            </Link>
+            <Link to={`/exam/${lesson.moduleId}`} className="btn">
+              <span>{lesson.moduleId} Exam Demo</span>
+              <ArrowRight size={15} aria-hidden="true" />
+            </Link>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+
   const activeLab =
     lesson.independentExercise[activeLabIndex] ?? lesson.independentExercise[0];
 
@@ -504,11 +858,11 @@ export function LessonPage() {
                 type="button"
                 className={`btn btn-sm ${curriculumOpen ? 'btn-primary' : ''}`}
                 aria-expanded={curriculumOpen}
-                aria-controls="lesson-curriculum-drawer"
+                aria-controls="lesson-chapter-sidebar"
                 onClick={() => setCurriculumOpen((open) => !open)}
               >
                 <PanelLeft size={14} aria-hidden="true" />
-                <span>Curriculum</span>
+                <span>Chapters</span>
               </button>
               <button
                 type="button"
@@ -525,36 +879,68 @@ export function LessonPage() {
         </div>
       </div>
 
-      {/* Actual Lesson Title & Context Immediately Below Header (critical for mobile 360px-768px) */}
-      <header
-        className="panel"
-        style={viewMode === 'focus' ? { maxWidth: 'min(100%, 74ch)', width: '100%', margin: '0 auto' } : undefined}
+      {/* Compact Editorial Lesson Header + Horizontal Chapter Progress Stepper */}
+      <div
+        style={
+          viewMode === 'focus'
+            ? { maxWidth: 'min(100%, 74ch)', width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }
+            : { display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }
+        }
       >
         <div
           style={{
             display: 'flex',
             flexWrap: 'wrap',
+            alignItems: 'baseline',
+            justifyContent: 'space-between',
             gap: 'var(--space-2)',
-            marginBottom: 'var(--space-2)',
           }}
         >
-          <span className="badge badge-accent">{lesson.track.toUpperCase()} TRACK</span>
-          <span className="badge">~{lesson.estimateMinutes} min</span>
-          <span className="badge">Reviewer: {lesson.reviewerStatus.replaceAll('_', ' ')}</span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: '0.35rem' }}>
+              <span className="badge badge-accent">{lesson.track.toUpperCase()} TRACK</span>
+              <span className="badge">~{lesson.estimateMinutes} min total</span>
+              <span className="badge">
+                Chapter {activeChapter?.number ?? 1} of {chapters.length}
+              </span>
+            </div>
+            <h1 style={{ fontSize: 'clamp(1.35rem, 2.2vw, 1.75rem)', marginBottom: '0.2rem' }}>
+              {lesson.title}
+            </h1>
+          </div>
         </div>
-        <h1 style={{ marginBottom: '0.4rem' }}>{lesson.title}</h1>
-        <p className="prose" style={{ marginBottom: 0 }}>
-          {lesson.subtitle}
-        </p>
-      </header>
 
-      {/* FOCUS MODE: Centered Illustrated Textbook Canvas + On-Demand Drawers */}
+        {chapterStepper}
+      </div>
+
+      {/* FOCUS MODE: Single Active Chapter in ~70ch Editorial Canvas + Collapsible Drawers */}
       {viewMode === 'focus' ? (
         <div className={focusLayoutClass}>
-          {curriculumOpen && curriculumDrawerContent}
+          {curriculumOpen && chapterSidebarContent}
 
-          <article className="lesson-focus-canvas" aria-label={lesson.title}>
-            <BlockRenderer lesson={lesson} />
+          <article className="lesson-focus-canvas editorial-chapter" aria-label={activeChapter?.title ?? lesson.title}>
+            {activeChapter && (
+              <header className="panel" style={{ paddingBottom: 'var(--space-5)' }}>
+                <div className="editorial-meta" style={{ marginBottom: '0.25rem' }}>
+                  Chapter {activeChapter.number} of {chapters.length} · ~{activeChapter.estimatedMinutes}{' '}
+                  min
+                </div>
+                <h2 className="editorial-chapter-title" style={{ marginBottom: '0.35rem' }}>
+                  {activeChapter.title}
+                </h2>
+                <p className="prose" style={{ marginBottom: 0 }}>
+                  <InlineCodeText text={activeChapter.summary} />
+                </p>
+              </header>
+            )}
+
+            {missionDebriefHeaderCard}
+
+            {activeChapter && (
+              <BlockRenderer lesson={lesson} blockIds={activeChapter.blockIds} />
+            )}
+
+            {chapterEndBlock}
           </article>
 
           {notesOpen && (
@@ -587,14 +973,42 @@ export function LessonPage() {
           )}
         </div>
       ) : (
-        /* WORKBENCH MODE: Side-by-side Lesson Brief/Instruments + Interactive Lab/Scratchpad */
+        /* WORKBENCH MODE: Side-by-side Active Chapter Brief/Visuals + Interactive Labs / Scratchpad */
         <div
           ref={workbenchContainerRef}
           className="lesson-workbench"
           style={{ ['--workbench-left' as string]: `${splitPercent}%` }}
         >
-          <article className="lesson-workbench-pane lesson-workbench-left" aria-label="Lesson brief and instruments">
-            <BlockRenderer lesson={lesson} excludeTypes={['independent_lab']} />
+          <article
+            className="lesson-workbench-pane lesson-workbench-left"
+            aria-label="Active chapter brief and visual instruments"
+          >
+            {activeChapter && (
+              <header className="panel">
+                <div className="editorial-meta" style={{ marginBottom: '0.2rem' }}>
+                  Chapter {activeChapter.number} of {chapters.length} · ~{activeChapter.estimatedMinutes}{' '}
+                  min
+                </div>
+                <h2 className="editorial-chapter-title" style={{ marginBottom: '0.35rem' }}>
+                  {activeChapter.title}
+                </h2>
+                <p className="prose" style={{ marginBottom: 0 }}>
+                  <InlineCodeText text={activeChapter.summary} />
+                </p>
+              </header>
+            )}
+
+            {missionDebriefHeaderCard}
+
+            {activeChapter && (
+              <BlockRenderer
+                lesson={lesson}
+                blockIds={activeChapter.blockIds}
+                excludeTypes={['independent_lab']}
+              />
+            )}
+
+            {chapterEndBlock}
           </article>
 
           <div
@@ -603,17 +1017,17 @@ export function LessonPage() {
             className="split-handle"
             aria-label="Adjust lesson workbench split width"
             aria-orientation="vertical"
-            aria-valuemin={34}
-            aria-valuemax={66}
+            aria-valuemin={35}
+            aria-valuemax={68}
             aria-valuenow={splitPercent}
             onPointerDown={handleSplitterPointerDown}
             onKeyDown={(e) => {
               if (e.key === 'ArrowLeft') {
                 e.preventDefault();
-                setSplitPercent((p) => Math.max(34, p - 4));
+                setSplitPercent((p) => Math.max(35, p - 4));
               } else if (e.key === 'ArrowRight') {
                 e.preventDefault();
-                setSplitPercent((p) => Math.min(66, p + 4));
+                setSplitPercent((p) => Math.min(68, p + 4));
               }
             }}
           >

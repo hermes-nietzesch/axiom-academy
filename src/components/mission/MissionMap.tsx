@@ -24,12 +24,30 @@ const PHASES: ModuleCatalogEntry['phase'][] = [
   'Safety, Clinical & Capstone',
 ];
 
-const CAPABILITY_LABELS: Record<CompetencyDimension, string> = {
-  recognition: 'Recognition',
-  understanding: 'Understanding',
-  implementation: 'Implementation',
-  transfer: 'Transfer',
-  retention: 'Retention',
+const CAPABILITY_INFO: Record<
+  CompetencyDimension,
+  { label: string; subtitle: string }
+> = {
+  recognition: {
+    label: 'Recognition',
+    subtitle: 'Spot bugs & predict output',
+  },
+  understanding: {
+    label: 'Understanding',
+    subtitle: 'Explain why code behaves that way',
+  },
+  implementation: {
+    label: 'Independent Implementation',
+    subtitle: 'Write working code unassisted',
+  },
+  transfer: {
+    label: 'Transfer',
+    subtitle: 'Apply ideas to new problems',
+  },
+  retention: {
+    label: 'Retention',
+    subtitle: 'Recall cleanly across days',
+  },
 };
 
 interface ConnectorEdge {
@@ -86,7 +104,8 @@ export function MissionMap() {
       }
       return {
         dim,
-        label: CAPABILITY_LABELS[dim],
+        label: CAPABILITY_INFO[dim].label,
+        subtitle: CAPABILITY_INFO[dim].subtitle,
         required,
         satisfied,
       };
@@ -124,7 +143,6 @@ export function MissionMap() {
           const dx = Math.max(24, (x2 - x1) * 0.5);
           d = `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + dx).toFixed(1)} ${y1.toFixed(1)}, ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
         } else {
-          // Same-column vertical fallback connector
           const sx = sRect.left + sRect.width / 2 - stageRect.left;
           const sy = sRect.bottom - stageRect.top;
           const tx = tRect.left + tRect.width / 2 - stageRect.left;
@@ -197,29 +215,29 @@ export function MissionMap() {
           justifyContent: 'space-between',
           alignItems: 'flex-end',
           gap: 'var(--space-3)',
-          marginBottom: 'var(--space-4)',
+          marginBottom: 'var(--space-5)',
         }}
       >
-        <div>
-          <span className="badge badge-accent">12-Module Dependency Graph</span>
-          <h2 id="mission-map-heading" style={{ marginTop: '0.4rem', marginBottom: '0.2rem' }}>
-            Curriculum Prerequisite Map
+        <div style={{ maxWidth: '66ch' }}>
+          <span className="badge badge-accent">12-Module Curriculum Journey</span>
+          <h2 id="mission-map-heading" style={{ marginTop: '0.45rem', marginBottom: '0.25rem' }}>
+            Competencies &amp; Curriculum Map
           </h2>
-          <p style={{ margin: 0, fontSize: '0.9rem' }}>
-            Select any module node to trace prerequisite dependencies and inspect deliverables. Only{' '}
-            <code>M01</code> is currently published (1/9 lessons + diagnostic); <code>M02–M12</code>{' '}
-            remain truthfully marked not yet published.
+          <p style={{ margin: 0, fontSize: '0.92rem' }}>
+            See which engineering capabilities you have demonstrated so far and explore how the 12
+            modules connect. Currently <code>M01</code> is published (1/9 lessons + diagnostic);{' '}
+            <code>M02–M12</code> remain marked not yet published.
           </p>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
           <span className="badge badge-accent">
             <BookOpen size={12} aria-hidden="true" />
-            Available (1/9)
+            Available
           </span>
           <span className="badge badge-amber">
             <Clock size={12} aria-hidden="true" />
-            Review Due
+            Review due
           </span>
           <span className="badge">
             <Lock size={12} aria-hidden="true" />
@@ -228,10 +246,10 @@ export function MissionMap() {
         </div>
       </div>
 
-      {/* Concise 5-Capability Mastery Summary across published objectives */}
+      {/* Humane 5-Competency Dimensions Bar */}
       <div
         aria-label="Five-capability mastery summary"
-        style={{ marginBottom: 'var(--space-4)' }}
+        style={{ marginBottom: 'var(--space-6)' }}
       >
         <div
           style={{
@@ -243,9 +261,9 @@ export function MissionMap() {
             marginBottom: 'var(--space-2)',
           }}
         >
-          <span className="telemetry-label">Published Objective Capabilities (M01-L01)</span>
-          <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-            Evidence-backed dimensions only · no arbitrary XP
+          <span className="telemetry-label">What competencies have I developed?</span>
+          <span className="editorial-meta">
+            Derived from verified evidence only · no synthetic XP
           </span>
         </div>
         <div className="capability-strip">
@@ -259,12 +277,15 @@ export function MissionMap() {
                 <div className="capability-pill-head">
                   <span>{cap.label}</span>
                   {allDone ? (
-                    <CheckCircle2 size={13} color="var(--pass)" aria-hidden="true" />
+                    <CheckCircle2 size={14} color="var(--pass)" aria-hidden="true" />
                   ) : (
-                    <Circle size={12} color="var(--text-muted)" aria-hidden="true" />
+                    <Circle size={13} color="var(--text-muted)" aria-hidden="true" />
                   )}
                 </div>
-                <div className="capability-pill-meta">
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.35 }}>
+                  {cap.subtitle}
+                </div>
+                <div className="capability-pill-meta" style={{ marginTop: '0.15rem' }}>
                   {cap.satisfied}/{cap.required} objectives
                 </div>
               </div>
@@ -290,7 +311,7 @@ export function MissionMap() {
         </ul>
       </div>
 
-      {/* Visual Connected SVG Prerequisite Graph */}
+      {/* Calm Interconnected 12-Module Prerequisite Graph */}
       <div className="mission-graph-stage" ref={stageRef}>
         {edges.length > 0 && stageSize.width > 0 && (
           <svg
@@ -332,8 +353,8 @@ export function MissionMap() {
                   d={edge.d}
                   fill="none"
                   stroke="var(--border-strong)"
-                  strokeWidth="1.25"
-                  strokeOpacity="0.4"
+                  strokeWidth="1.2"
+                  strokeOpacity="0.35"
                   markerEnd="url(#axiom-arrow-ambient)"
                 />
               ))}
@@ -345,7 +366,7 @@ export function MissionMap() {
                   d={edge.d}
                   fill="none"
                   stroke="var(--accent-primary)"
-                  strokeWidth="2.2"
+                  strokeWidth="2.1"
                   strokeDasharray={edge.relation === 'incoming' ? undefined : '5 3'}
                   markerEnd="url(#axiom-arrow-active)"
                 />
@@ -361,7 +382,7 @@ export function MissionMap() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="telemetry-label">Phase {phaseIdx + 1}</span>
                   <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                    {mods.map((m) => m.code).join('·')}
+                    {mods.map((m) => m.code).join(' · ')}
                   </span>
                 </div>
                 <div style={{ fontWeight: 600, fontSize: '0.94rem', marginBottom: '0.15rem' }}>
@@ -421,6 +442,7 @@ export function MissionMap() {
                           </span>
                         ) : isPublished ? (
                           <span className="badge badge-accent">
+                            <BookOpen size={11} aria-hidden="true" />
                             Available ({metrics.publishedLessons}/{metrics.totalLessons})
                           </span>
                         ) : (
@@ -436,10 +458,20 @@ export function MissionMap() {
                       </div>
 
                       <div
-                        id={`module-rel-${mod.id}`}
-                        style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}
+                        style={{
+                          fontSize: '0.78rem',
+                          color: 'var(--text-secondary)',
+                          lineHeight: 1.4,
+                        }}
                       >
-                        Requires:{' '}
+                        {mod.practicalOutput}
+                      </div>
+
+                      <div
+                        id={`module-rel-${mod.id}`}
+                        style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}
+                      >
+                        Prereqs:{' '}
                         <span className="mono">
                           {mod.prerequisites.length > 0 ? mod.prerequisites.join(', ') : 'None'}
                         </span>
@@ -469,18 +501,18 @@ export function MissionMap() {
         </div>
       </div>
 
-      {/* Selected Module Inspector */}
-      <div className="panel-recessed" style={{ marginTop: 'var(--space-4)' }} aria-live="polite">
+      {/* Calm Selected Module Inspector */}
+      <div className="panel-recessed" style={{ marginTop: 'var(--space-5)' }} aria-live="polite">
         <div
           style={{
             display: 'flex',
             flexWrap: 'wrap',
             justifyContent: 'space-between',
-            gap: 'var(--space-3)',
+            gap: 'var(--space-4)',
             alignItems: 'flex-start',
           }}
         >
-          <div style={{ maxWidth: '72ch' }}>
+          <div style={{ maxWidth: '70ch' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: '0.45rem' }}>
               <span className="badge badge-accent mono">{selectedModule.code}</span>
               <span className="badge">{selectedModule.phase}</span>
@@ -491,8 +523,8 @@ export function MissionMap() {
               </span>
             </div>
             <h3 style={{ marginBottom: '0.35rem' }}>{selectedModule.title}</h3>
-            <p style={{ marginBottom: '0.5rem', fontSize: '0.92rem' }}>{selectedModule.summary}</p>
-            <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
+            <p style={{ marginBottom: '0.55rem', fontSize: '0.92rem' }}>{selectedModule.summary}</p>
+            <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginBottom: '0.6rem' }}>
               <strong>Practical Output:</strong> {selectedModule.practicalOutput}
               <br />
               <strong>Interview Focus:</strong> {selectedModule.interviewFocus}

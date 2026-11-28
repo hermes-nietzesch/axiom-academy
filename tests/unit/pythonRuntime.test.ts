@@ -1,21 +1,48 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   PythonRuntimeManager,
+  type PyodideDownloadProgress,
   type WorkerLike,
 } from '@/features/python/pythonRuntime';
-import type { WorkerOutboundMessage, WorkerRunRequest } from '@/features/python/types';
+import type { PythonRuntimeState, WorkerOutboundMessage, WorkerRunRequest } from '@/features/python/types';
 
 class MockWorker implements WorkerLike {
   onmessage: ((event: MessageEvent<WorkerOutboundMessage>) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
   terminated = false;
   requests: WorkerRunRequest[] = [];
-  behavior: 'normal' | 'hang' | 'hang_init' | 'slow_init' | 'tampered_cases' | 'bad_count' = 'normal';
+  behavior:
+    | 'normal'
+    | 'hang'
+    | 'hang_init'
+    | 'slow_init'
+    | 'error_init'
+    | 'tampered_cases'
+    | 'bad_count' = 'normal';
   initDelayMs = 5;
   execDelayMs = 10;
+  onProgress?: (progress: PyodideDownloadProgress) => void;
 
   postMessage(req: WorkerRunRequest) {
     this.requests.push(req);
+
+    if (this.behavior === 'error_init') {
+      setTimeout(() => {
+        if (this.terminated) return;
+        this.onProgress?.({
+          loadedBytes: 1024,
+          totalBytes: 4096,
+          percent: 25,
+          currentAsset: 'pyodide.asm.wasm',
+          phase: 'downloading',
+        });
+        setTimeout(() => {
+          if (this.terminated) return;
+          this.onerror?.({ message: 'Failed to fetch self-hosted Pyodide asset /pyodide/v0.29.5/pyodide.asm.wasm' } as ErrorEvent);
+        }, 5);
+      }, 5);
+      return;
+    }
 
     if (this.behavior === 'hang_init') {
       setTimeout(() => {
@@ -25,6 +52,19 @@ class MockWorker implements WorkerLike {
         } as MessageEvent<WorkerOutboundMessage>);
       }, 5);
       return;
+    }
+
+    if (this.onProgress) {
+      setTimeout(() => {
+        if (this.terminated) return;
+        this.onProgress?.({
+          loadedBytes: 2048,
+          totalBytes: 4096,
+          percent: 50,
+          currentAsset: 'pyodide.asm.wasm',
+          phase: 'downloading',
+        });
+      }, 2);
     }
 
     setTimeout(() => {
@@ -39,6 +79,18 @@ class MockWorker implements WorkerLike {
 
       setTimeout(() => {
         if (this.terminated) return;
+
+        if (req.type === 'init') {
+          this.onmessage?.({
+            data: {
+              type: 'result',
+              requestId: req.requestId,
+              durationMs: this.execDelayMs,
+              payloadJson: JSON.stringify({ status: 'ok', stdout: '', stderr: '', truncated: false }),
+            },
+          } as MessageEvent<WorkerOutboundMessage>);
+          return;
+        }
 
         if (req.type === 'grade') {
           const tests = req.tests ?? [];
@@ -249,5 +301,66 @@ describe('PythonRuntimeManager isolation, lazy load, L-4 initTimer, stop, timing
     expect(badCount.status).toBe('worker_error');
     expect(badCount.allPassed).toBe(false);
     expect(badCount.errorMessage).toContain('count mismatched');
+  });
+
+  it('tracks downloadProgress updates during loading and clears cleanly on ready/error', async () => {
+    const workers: MockWorker[] = [];
+    const manager = new PythonRuntimeManager((onProgress) => {
+      const w = new MockWorker();
+      w.initDelayMs = 15;
+      w.execDelayMs = 10;
+      w.onProgress = onProgress;
+      workers.push(w);
+      return w;
+    });
+
+    const events: Array<{ state: PythonRuntimeState; progress: PyodideDownloadProgress | null | undefined }> = [];
+    const unsubscribe = manager.subscribe((state, _detail, progress) => {
+      events.push({ state, progress });
+    });
+
+    const res = await manager.runCode('print("progress")');
+    expect(res.status).toBe('ok');
+    expect(manager.getState().state).toBe('ready');
+    expect(manager.getDownloadProgress()).toBeNull();
+
+    const loadingWithProgress = events.find(
+      (e) => e.state === 'loading' && e.progress?.percent === 50 && e.progress.currentAsset === 'pyodide.asm.wasm',
+    );
+    expect(loadingWithProgress).toBeDefined();
+    expect(events[events.length - 1].state).toBe('ready');
+    expect(events[events.length - 1].progress).toBeNull();
+    unsubscribe();
+  });
+
+  it('retryInit() clears error state, resets worker, and recovers cleanly for subsequent Python runs', async () => {
+    const workers: MockWorker[] = [];
+    const manager = new PythonRuntimeManager((onProgress) => {
+      const w = new MockWorker();
+      w.behavior = workers.length === 0 ? 'error_init' : 'normal';
+      w.initDelayMs = 10;
+      w.execDelayMs = 10;
+      w.onProgress = onProgress;
+      workers.push(w);
+      return w;
+    });
+
+    const failed = await manager.runCode('print("first")');
+    expect(failed.status).toBe('worker_error');
+    expect(failed.errorMessage).toContain('pyodide.asm.wasm');
+    expect(manager.getState().state).toBe('error');
+    expect(manager.getDownloadProgress()).toBeNull();
+    expect(workers[0].terminated).toBe(true);
+
+    await manager.retryInit();
+    expect(workers).toHaveLength(2);
+    expect(manager.getState().state).toBe('ready');
+    expect(manager.getState().hasWorker).toBe(true);
+    expect(manager.getDownloadProgress()).toBeNull();
+
+    const recovered = await manager.runCode('print("recovered")');
+    expect(recovered.status).toBe('ok');
+    expect(recovered.stdout).toBe('hello\n');
+    expect(workers).toHaveLength(2);
   });
 });

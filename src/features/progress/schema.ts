@@ -239,7 +239,7 @@ export function createInitialProgressState(
     schemaVersion: 2,
     updatedAt: now,
     preferences: {
-      theme: 'dark',
+      theme: 'light',
       reducedMotion: false,
     },
     diagnostic: null,

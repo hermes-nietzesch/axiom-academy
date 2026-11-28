@@ -144,6 +144,7 @@ export const NarrativeBlockSchema = z.object({
 export const MechanismStepperComponentSchema = z.enum([
   'name_binding_stepper',
   'type_conversion_playground',
+  'program_execution_visualizer',
   'variable_memory_visualizer',
   'execution_trace_stepper',
 ]);
@@ -283,6 +284,7 @@ export const MissionHookBlockSchema = z.object({
   scenarioCode: z.string().min(1).optional(),
   expectedShockOutput: z.string().min(1).optional(),
   narrative: z.array(z.string().min(1)).min(1),
+  narrativeBlockIds: z.array(z.string().min(1)).optional(),
   tracebackPreview: z
     .object({
       code: z.string().min(1),
@@ -313,6 +315,7 @@ export const MechanismStepperBlockSchema = z.object({
   component: MechanismStepperComponentSchema,
   instructions: z.string().min(1),
   defaultScenarioId: z.string().min(1),
+  narrativeBlockIds: z.array(z.string().min(1)).optional(),
 });
 
 export const EditableExperimentBlockSchema = z.object({
@@ -323,6 +326,7 @@ export const EditableExperimentBlockSchema = z.object({
   prompt: z.string().min(1),
   presets: z.array(ExperimentPresetSchema).min(1),
   starterCode: z.string().min(1),
+  narrativeBlockIds: z.array(z.string().min(1)).optional(),
 });
 
 export const WorkedExampleBlockSchema = z.object({
@@ -393,6 +397,19 @@ export const InstructionalBlockSchema = z.discriminatedUnion('type', [
   QuickReferenceBlockSchema,
 ]);
 
+export const LessonChapterSchema = z.object({
+  id: z.string().min(1),
+  number: z.number().int().positive(),
+  title: z.string().min(1),
+  shortLabel: z.string().min(1),
+  summary: z.string().min(1),
+  estimatedMinutes: z.number().int().positive(),
+  objectiveIds: z.array(z.string().min(1)).min(1),
+  blockIds: z.array(z.string().min(1)).min(1),
+  keyTakeaways: z.array(z.string().min(1)).optional(),
+  deepDive: z.object({ title: z.string().min(1), body: z.string().min(1) }).optional(),
+});
+
 export const LessonPackSchema = z.object({
   moduleId: ModuleIdSchema,
   lessonId: z.string().min(1),
@@ -414,6 +431,7 @@ export const LessonPackSchema = z.object({
   transferChallenge: TransferChallengeSchema,
   understandingChecks: z.array(UnderstandingCheckSchema).optional(),
   blocks: z.array(InstructionalBlockSchema).min(1).optional(),
+  chapters: z.array(LessonChapterSchema).min(1).optional(),
   summary: z.object({
     keyTakeaways: z.array(z.string().min(1)).min(1),
     quickReference: z.array(
@@ -486,3 +504,4 @@ export type MechanismStepperComponent = z.infer<typeof MechanismStepperComponent
 export type UnderstandingCheck = z.infer<typeof UnderstandingCheckSchema>;
 export type ExperimentPreset = z.infer<typeof ExperimentPresetSchema>;
 export type InstructionalBlock = z.infer<typeof InstructionalBlockSchema>;
+export type LessonChapter = z.infer<typeof LessonChapterSchema>;

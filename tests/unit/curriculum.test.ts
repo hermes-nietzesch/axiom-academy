@@ -5,6 +5,7 @@ import {
   M01_L01,
   PUBLISHED_DIAGNOSTICS,
   PUBLISHED_LESSONS,
+  resolveLessonChapters,
 } from '@curriculum/index';
 import type { CurriculumCatalog, LessonPack } from '@curriculum/schemas/lesson.schema';
 import { validateCurriculum } from '@curriculum/validate';
@@ -297,5 +298,53 @@ describe('Curriculum schema, graph invariants, and validator integrity', () => {
     );
     expect(res.errors).toEqual([]);
     expect(res.valid).toBe(true);
+  });
+
+  it('verifies M01-L01.json defines 5 valid sequential chapters and resolveLessonChapters synthesizes fallbacks cleanly', () => {
+    const m01Chapters = resolveLessonChapters(M01_L01);
+    expect(m01Chapters).toHaveLength(5);
+    expect(m01Chapters.map((c) => c.number)).toEqual([1, 2, 3, 4, 5]);
+    expect(m01Chapters.map((c) => c.id)).toEqual([
+      'ch1-machine-language',
+      'ch2-inside-variables',
+      'ch3-type-laboratory',
+      'ch4-engineering-task',
+      'ch5-mission-debrief',
+    ]);
+
+    const { lesson: syntheticNoChapters } = buildSyntheticSecondLesson();
+    const fallbackChapters = resolveLessonChapters(syntheticNoChapters);
+    expect(fallbackChapters.length).toBeGreaterThanOrEqual(3);
+    expect(fallbackChapters.map((c) => c.number)).toEqual(
+      fallbackChapters.map((_, idx) => idx + 1),
+    );
+    for (const ch of fallbackChapters) {
+      expect(ch.blockIds.length).toBeGreaterThan(0);
+      expect(ch.objectiveIds.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('rejects duplicate chapter IDs, non-sequential numbers, duplicate blockIds across chapters, unknown blockIds, and unknown objectiveIds', () => {
+    // 1. Duplicate chapter ID + non-sequential number
+    const badDupAndNum = cloneJson(M01_L01);
+    badDupAndNum.chapters![1].id = badDupAndNum.chapters![0].id;
+    badDupAndNum.chapters![2].number = 99;
+    const res1 = validateCurriculum(CURRICULUM_CATALOG, [badDupAndNum], [M01_DIAGNOSTIC]);
+    expect(res1.valid).toBe(false);
+    expect(res1.errors.some((e) => e.includes('Duplicate chapter ID'))).toBe(true);
+    expect(res1.errors.some((e) => e.includes('must have sequential number 3, got 99'))).toBe(true);
+
+    // 2. Duplicate blockIds across chapters + unknown blockId + unknown objectiveId
+    const badRefs = cloneJson(M01_L01);
+    const sharedBlockId = badRefs.chapters![0].blockIds[0];
+    badRefs.chapters![1].blockIds.push(sharedBlockId);
+    badRefs.chapters![2].blockIds.push('NON_EXISTENT_BLOCK_ID');
+    badRefs.chapters![3].objectiveIds.push('M01.L01.UNKNOWN_OBJ');
+
+    const res2 = validateCurriculum(CURRICULUM_CATALOG, [badRefs], [M01_DIAGNOSTIC]);
+    expect(res2.valid).toBe(false);
+    expect(res2.errors.some((e) => e.includes(`Block ID ${sharedBlockId} is duplicated across chapters`))).toBe(true);
+    expect(res2.errors.some((e) => e.includes('references unknown blockId NON_EXISTENT_BLOCK_ID'))).toBe(true);
+    expect(res2.errors.some((e) => e.includes('references unknown objective M01.L01.UNKNOWN_OBJ'))).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 {
   "moduleId": "M01",
   "lessonId": "M01-L01",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "title": "Mission 01 — Make the machine think in variables",
   "subtitle": "How Python executes expressions, binds names to typed values, separates = from ==, and converts between text and numbers without silent bugs.",
   "prerequisites": ["M01-diagnostic (optional baseline)"],
@@ -100,9 +100,9 @@
     {
       "id": "M01-L01-N1",
       "sectionType": "hook",
-      "heading": "Why \"9\" > \"81\" evaluates to True (Code, Output, and the Interpreter)",
+      "heading": "1. Source Code, the Interpreter, Output, and Tracebacks",
       "paragraphs": [
-        "Imagine an automated AI benchmark comparing two synthetic model scores: `\"9\"` and `\"81\"`. If both arrive as raw text strings (`str`) instead of numbers, asking Python `\"9\" > \"81\"` evaluates to `True`, while `9 > 81` evaluates to `False`! Python compares strings character-by-character from left to right (`'9'` comes after `'8'`), without throwing any error.",
+        "Imagine an automated AI benchmark comparing two synthetic model scores: `\"9\"` and `\"81\"`. If both arrive as raw text strings (`str`) instead of numbers, asking Python `\"9\" > \"81\"` evaluates to `True`, while `9 > 81` evaluates to `False`! Python compares strings character-by-character from left to right (`'9'` comes after `'8'`), without raising any error.",
         "When you write Python in an editor, that text is your **source code**. Pressing Run hands your code to the **Python interpreter**, which reads statements top-to-bottom, evaluates expressions into values, and prints explicit `print(...)` calls to **standard output (stdout)**. Code sitting quietly in a variable produces zero output until you call `print()`."
       ],
       "codeSnippet": {
@@ -117,9 +117,23 @@
       }
     },
     {
+      "id": "M01-L01-N3",
+      "sectionType": "concept",
+      "heading": "2. Name Binding: Names, Values, Aliasing, and RHS-First Rebinding",
+      "paragraphs": [
+        "In Python, a variable is best understood as a **name bound to a typed value**, not a fixed box storing raw bytes. Whenever Python executes `name = expression`, it evaluates the **right-hand side (RHS) first** to obtain a value, and then binds the label on the left-hand side to that value.",
+        "If you write `score = 82`, `original = score`, and then `score = score + 3`, `original = score` attaches `original` to the same immutable value `82` that `score` points to (aliasing). Next, `score + 3` evaluates to `85`, and `score` is rebound to `85` while `original` remains bound to `82`. Reason about immutable values and name bindings directly — Python's language guarantees concern observable values, not CPython internal memory addresses (`id()`) or assuming every expression creates a guaranteed fresh allocation. (Mutable containers such as lists are covered in a later lesson.)"
+      ],
+      "codeSnippet": {
+        "language": "python",
+        "caption": "RHS evaluates first; rebinding score leaves original untouched",
+        "code": "score = 82\noriginal = score\nscore = score + 3\nprint(original, score)"
+      }
+    },
+    {
       "id": "M01-L01-N2",
       "sectionType": "concept",
-      "heading": "1. Values, Types, and Literals (int, float, str, bool, None)",
+      "heading": "3. Core Types and Literals (int, float, str, bool, None)",
       "paragraphs": [
         "Every value in Python carries an explicit runtime **type**. Five foundational types appear in nearly every script: `int` (exact whole numbers like `85`), `float` (decimal / floating-point numbers like `84.5`), `str` (text enclosed in quotes like `\"85\"`), `bool` (logical `True` or `False`), and `None` (`NoneType`), which represents the intentional absence of a value rather than `0` or `\"\"`.",
         "Notice the difference between a **literal** in your source code and the **value** it produces: `\"85\"` (quoted) is a `str` literal, whereas `85` (unquoted) is an `int` literal. Calling `type(x)` or `type(x).__name__` lets you inspect the runtime type of any value."
@@ -131,23 +145,9 @@
       }
     },
     {
-      "id": "M01-L01-N3",
-      "sectionType": "concept",
-      "heading": "2. Name Binding: Evaluate the Right-Hand Side First",
-      "paragraphs": [
-        "In Python, a variable is best understood as a **name bound to a typed value**, not a fixed box storing raw bytes. Whenever Python executes `name = expression`, it evaluates the **right-hand side (RHS) first** to obtain a value, and then binds the label on the left-hand side to that value.",
-        "If you write `score = 82`, `original = score`, and then `score = score + 3`, `original = score` attaches `original` to the same immutable value `82` that `score` points to. Next, `score + 3` evaluates to `85`, and `score` is rebound to `85` while `original` remains bound to `82`. Reason about immutable values and name bindings directly — Python's language guarantees concern observable values, not CPython internal memory addresses (`id()`) or assuming every expression creates a distinct allocation. (Mutable containers such as lists are covered in a later lesson.)"
-      ],
-      "codeSnippet": {
-        "language": "python",
-        "caption": "RHS evaluates first; rebinding score leaves original untouched",
-        "code": "score = 82\noriginal = score\nscore = score + 3\nprint(original, score)"
-      }
-    },
-    {
       "id": "M01-L01-N4",
       "sectionType": "pitfall",
-      "heading": "3. = vs ==, Conversions, Division (/ vs //), and Float Approximation",
+      "heading": "4. = vs ==, Conversions, Division (/ vs //), and Float Approximation",
       "paragraphs": [
         "**Assignment (`=`) vs Equality (`==`):** `=` is a statement that binds a name; `==` is an expression that tests value equality and returns a `bool`. Python never auto-converts strings to numbers for `==`: `\"85\" == 85` is `False`. However, Python compares `int` and `float` numerically across types, so `85 == 85.0` is `True`.",
         "**Explicit Conversions (`int()`, `float()`, `str()`):** Both `int(\" 82 \")` and `float(\" 84.5 \")` handle surrounding whitespace natively — you do NOT need `.strip()` just to parse padded numeric text. By contrast, non-numeric characters like `int(\"88%\")` or `int(\"82.5\")` or `float(\"N/A\")` raise a `ValueError` immediately (defensive `try`/`except` recovery is taught in a dedicated later lesson). Also watch the `bool(text)` trap: `bool(\"False\")` is `True` because `bool(s)` only checks whether a string is non-empty! Never silently map arbitrary words like `\"yes\"` or `\"maybe\"` to `False`; validate explicit allowed tokens when parsing boolean text later.",
@@ -167,28 +167,28 @@
   ],
   "visualBlocks": [
     {
+      "id": "M01-L01-VIS-EXEC",
+      "component": "program_execution_visualizer",
+      "title": "Instrument C: Program Execution & Comparison Lens",
+      "objectiveIds": ["M01.L01.OBJ2", "M01.L01.OBJ4"],
+      "instructions": "Step through how the Python interpreter executes statements line by line, evaluates `\"9\" > \"81\"` vs `9 > 81`, updates variable bindings, and writes explicit `print()` calls to stdout.",
+      "defaultScenarioId": "string_vs_numeric"
+    },
+    {
       "id": "M01-L01-VIS1",
       "component": "name_binding_stepper",
-      "title": "Instrument A: Interactive Name-Binding Stepper",
+      "title": "Instrument A: The Variable Machine (Name-Binding Stepper)",
       "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ3"],
       "instructions": "Step through preset scenarios or edit literal values and names safely. Predict what each line changes before revealing the transition, then verify against real Python 3.",
-      "defaultScenarioId": "rebinding"
+      "defaultScenarioId": "flagship_rebinding"
     },
     {
       "id": "M01-L01-VIS2",
       "component": "type_conversion_playground",
-      "title": "Instrument B: Type & Conversion Comparison Playground",
+      "title": "Instrument B: The Type Laboratory (Conversion & Comparison Bench)",
       "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ5"],
-      "instructions": "Pick or type a safe literal, select an operation (type, int, float, str, == 85, == 85.0, or string vs numeric >), predict the outcome, and inspect the exact Python 3 behavior.",
-      "defaultScenarioId": "float"
-    },
-    {
-      "id": "M01-L01-VIS3",
-      "component": "variable_memory_visualizer",
-      "title": "Reference View: Namespace Labels & Typed Values",
-      "objectiveIds": ["M01.L01.OBJ2", "M01.L01.OBJ3"],
-      "instructions": "Step through how Python attaches labels to typed values and moves only the reassigned label.",
-      "defaultScenarioId": "reassignment"
+      "instructions": "Pick or type a safe literal, select an operation (type, int, float, str, bool, == 85, == 85.0, or string vs numeric >), predict the outcome, and inspect the exact Python 3 behavior.",
+      "defaultScenarioId": "numeric_vs_malformed"
     }
   ],
   "workedExample": {
@@ -829,7 +829,8 @@
       "`=` evaluates the RHS first and binds a name; rebinding one name does not change another name bound to the original immutable value.",
       "`==` tests value equality and returns a `bool`; `\"85\" == 85` is `False`, while `85 == 85.0` is `True`.",
       "`int(\" 82 \")` and `float(\" 84.5 \")` ignore surrounding spaces natively; invalid strings like `\"88%\"` raise `ValueError` (handled with `try`/`except` in a later lesson).",
-      "`/` always returns a `float`; `//` returns an `int` for two `int`s and a `float` if either operand is a `float` (`7.0 // 2 == 3.0`); `0.1 + 0.2` shows binary float approximation."
+      "`/` always returns a `float`; `//` returns an `int` for two `int`s and a `float` if either operand is a `float` (`7.0 // 2 == 3.0`); `0.1 + 0.2` shows binary float approximation.",
+      "Completing this lesson demonstrates initial fluency, NOT long-term retention — spaced retrieval across review intervals is what locks in durable mastery."
     ],
     "quickReference": [
       {
@@ -929,6 +930,7 @@
         "When AI benchmark outputs arrive as unparsed text, `\"9\" > \"81\"` evaluates to `True` because Python compares strings character-by-character (`'9'` comes after `'8'`), while `9 > 81` evaluates to `False`.",
         "Your script is source code; pressing Run asks the Python interpreter to evaluate expressions top-to-bottom and send explicit `print(...)` calls to stdout."
       ],
+      "narrativeBlockIds": ["M01-L01-N1"],
       "tracebackPreview": {
         "code": "score = int(\"N/A\")",
         "errorLine": "ValueError: invalid literal for int() with base 10: 'N/A'",
@@ -948,6 +950,15 @@
       ]
     },
     {
+      "id": "M01-L01-B-VIS-EXEC",
+      "type": "mechanism_stepper",
+      "title": "Instrument C: Program Execution & Comparison Lens",
+      "objectiveIds": ["M01.L01.OBJ2", "M01.L01.OBJ4"],
+      "component": "program_execution_visualizer",
+      "instructions": "Step through how Python executes statements top-to-bottom, evaluates `\"9\" > \"81\"` character-by-character vs `9 > 81` numerically, and writes explicit `print()` calls to stdout.",
+      "defaultScenarioId": "string_vs_numeric"
+    },
+    {
       "id": "M01-L01-B-PRED",
       "type": "prediction_commit",
       "challengeId": "M01-L01-PRED1"
@@ -955,36 +966,19 @@
     {
       "id": "M01-L01-B-VIS1",
       "type": "mechanism_stepper",
-      "title": "Instrument A: Editable Name-Binding Stepper",
+      "title": "Instrument A: The Variable Machine (Name-Binding Stepper)",
       "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ3"],
       "component": "name_binding_stepper",
       "instructions": "Step line-by-line, predict the next variable transition before revealing, edit safe values or names, and verify against real Pyodide Python 3.",
-      "defaultScenarioId": "rebinding"
+      "defaultScenarioId": "flagship_rebinding",
+      "narrativeBlockIds": ["M01-L01-N3"]
     },
     {
-      "id": "M01-L01-B-VIS2",
-      "type": "mechanism_stepper",
-      "title": "Instrument B: Type & Conversion Comparison Playground",
-      "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ5"],
-      "component": "type_conversion_playground",
-      "instructions": "Test literal inputs against type(), int(), float(), str(), and == comparisons; predict the output first and inspect why it occurs.",
-      "defaultScenarioId": "float"
-    },
-    {
-      "id": "M01-L01-B-VIS3",
-      "type": "mechanism_stepper",
-      "title": "Reference Model: Namespace Labels & Typed Values",
-      "objectiveIds": ["M01.L01.OBJ2", "M01.L01.OBJ3"],
-      "component": "variable_memory_visualizer",
-      "instructions": "Inspect how labels attach to typed values and how rebinding moves only the reassigned label.",
-      "defaultScenarioId": "reassignment"
-    },
-    {
-      "id": "M01-L01-B-EXP",
+      "id": "M01-L01-EXP1",
       "type": "editable_experiment",
-      "title": "Interactive Sandbox Experiment (Before Graded Labs)",
+      "title": "Interactive Sandbox Experiment (Explore Before Labs)",
       "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ5"],
-      "prompt": "Experiment freely with the 3 presets below in real browser Python 3 before moving to the worked example and graded labs.",
+      "prompt": "Experiment freely with the 3 presets below in real browser Python 3 before moving to the Type Laboratory and graded labs.",
       "starterCode": "raw = \" 84.5 \"\nscore = float(raw)\nprint(score, type(score).__name__, score == 84.5)\n",
       "presets": [
         {
@@ -1008,6 +1002,16 @@
       ]
     },
     {
+      "id": "M01-L01-B-VIS2",
+      "type": "mechanism_stepper",
+      "title": "Instrument B: The Type Laboratory (Conversion & Comparison Bench)",
+      "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ5"],
+      "component": "type_conversion_playground",
+      "instructions": "Test literal inputs against type(), int(), float(), str(), bool(), and == comparisons; predict the output first and inspect why it succeeds or raises ValueError.",
+      "defaultScenarioId": "numeric_vs_malformed",
+      "narrativeBlockIds": ["M01-L01-N2", "M01-L01-N4"]
+    },
+    {
       "id": "M01-L01-B-WE",
       "type": "worked_example",
       "exampleId": "M01-L01-WE1"
@@ -1028,6 +1032,16 @@
       "labId": "M01-L01-lab1"
     },
     {
+      "id": "M01-L01-B-TRANSFER",
+      "type": "transfer_problem",
+      "transferId": "M01-L01-TR1"
+    },
+    {
+      "id": "M01-L01-B-LAB2",
+      "type": "independent_lab",
+      "labId": "M01-L01-lab2"
+    },
+    {
       "id": "M01-L01-B-QUIZ",
       "type": "misconception_check",
       "title": "Misconception Checks (First Attempt Locked)",
@@ -1040,7 +1054,7 @@
       ]
     },
     {
-      "id": "M01-L01-B-RET1",
+      "id": "M01-L01-UND1",
       "type": "retrieval_prompt",
       "title": "Explain the Mechanism: Rebinding Without Changing Original",
       "objectiveId": "M01.L01.OBJ3",
@@ -1054,7 +1068,7 @@
       "rubricHint": "Check that your explanation states both final values (50 and 60) and explains that reassignment moves only the target name (`current`), leaving `baseline` attached to `50`."
     },
     {
-      "id": "M01-L01-B-RET2",
+      "id": "M01-L01-UND2",
       "objectiveId": "M01.L01.OBJ5",
       "type": "retrieval_prompt",
       "title": "Explain the Mechanism: Native Whitespace Parsing & Type Equality",
@@ -1068,16 +1082,6 @@
       "rubricHint": "Verify your explanation mentions `84.5` (`float`), `False` (`bool`), native whitespace handling in `float()`, and strong typing in `==`."
     },
     {
-      "id": "M01-L01-B-TRANSFER",
-      "type": "transfer_problem",
-      "transferId": "M01-L01-TR1"
-    },
-    {
-      "id": "M01-L01-B-LAB2",
-      "type": "independent_lab",
-      "labId": "M01-L01-lab2"
-    },
-    {
       "id": "M01-L01-B-REF",
       "type": "quick_reference",
       "title": "Quick Reference, Takeaways & Citations",
@@ -1085,6 +1089,123 @@
         "lessonId": "M01-L02",
         "title": "Strings, operators, and formatting evaluation logs",
         "teaser": "Next up: string methods (.strip(), .lower()), f-strings, and safe formatting for structured evaluation logs."
+      }
+    }
+  ],
+  "chapters": [
+    {
+      "id": "ch1-machine-language",
+      "number": 1,
+      "title": "The Machine's Language",
+      "shortLabel": "Machine's Language",
+      "summary": "See why `\"9\" > \"81\"` evaluates to `True`, how the Python interpreter runs code top-to-bottom into `stdout`, and how to read a traceback from the bottom line up.",
+      "estimatedMinutes": 10,
+      "objectiveIds": ["M01.L01.OBJ2", "M01.L01.OBJ4"],
+      "blockIds": [
+        "M01-L01-B-HOOK",
+        "M01-L01-B-OBJ",
+        "M01-L01-B-VIS-EXEC",
+        "M01-L01-B-PRED"
+      ],
+      "keyTakeaways": [
+        "Source code is static text; the Python interpreter executes statements top-to-bottom and only writes to stdout when print(...) is called.",
+        "Strings compare character-by-character ('9' > '8'), whereas integers compare numerically (9 < 81).",
+        "When Python halts with a traceback (such as NameError or ValueError), read the bottom line first to identify the error type and cause."
+      ],
+      "deepDive": {
+        "title": "Why Predict Before Reveal Comes First",
+        "body": "Committing to an expected stdout line before running Python exposes hidden assumptions immediately — especially when string comparisons and mixed types produce valid output without crashing."
+      }
+    },
+    {
+      "id": "ch2-inside-variables",
+      "number": 2,
+      "title": "Inside Variables",
+      "shortLabel": "Inside Variables",
+      "summary": "Build the exact mental model of names bound to typed values, RHS-first evaluation, aliasing (`original = score`), and rebinding (`score = score + 3`).",
+      "estimatedMinutes": 12,
+      "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ3"],
+      "blockIds": [
+        "M01-L01-B-VIS1",
+        "M01-L01-EXP1"
+      ],
+      "keyTakeaways": [
+        "In `name = expr`, Python evaluates the right-hand side first to obtain a value, then binds the name on the left to that value.",
+        "Assigning `original = score` attaches a second name to the same immutable value; rebinding `score = score + 3` moves only `score`, leaving `original` unchanged.",
+        "Reason about observable values and bindings rather than CPython `id()` addresses or assuming every expression creates a fresh allocation."
+      ],
+      "deepDive": {
+        "title": "Names vs Boxes (And What Comes Later)",
+        "body": "Treating variables as labels rather than fixed memory boxes makes immutable rebinding intuitive today and prepares you for mutable containers (like lists and dicts) in later modules."
+      }
+    },
+    {
+      "id": "ch3-type-laboratory",
+      "number": 3,
+      "title": "The Type Laboratory",
+      "shortLabel": "Type Laboratory",
+      "summary": "Explore `int`, `float`, `str`, `bool`, and `None`; test native whitespace parsing, `ValueError` boundaries, `=` vs `==`, `/` vs `//`, `0.1 + 0.2`, and the `bool(str)` trap.",
+      "estimatedMinutes": 13,
+      "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ5"],
+      "blockIds": [
+        "M01-L01-B-VIS2",
+        "M01-L01-B-WE"
+      ],
+      "keyTakeaways": [
+        "`int(\" 82 \")` and `float(\" 84.5 \")` ignore surrounding spaces natively without `.strip()`, whereas invalid characters like `\"88%\"` or `\"N/A\"` raise `ValueError`.",
+        "`\"85\" == 85` is `False` (no implicit str-to-int coercion), while `85 == 85.0` is `True` (cross-type numeric equality).",
+        "`/` always yields a `float`, `//` preserves `float` if either operand is a `float` (`7.0 // 2 == 3.0`), `0.1 + 0.2 == 0.3` is `False`, and `bool(\"False\")` is `True`."
+      ],
+      "deepDive": {
+        "title": "Why Python Refuses Silent String-to-Number Coercion",
+        "body": "Unlike languages that guess whether `\"85\" == 85` should be true, Python requires explicit `int(...)` or `float(...)` conversions so malformed strings like `\"88%\"` fail loudly with `ValueError` rather than corrupting downstream metrics."
+      }
+    },
+    {
+      "id": "ch4-engineering-task",
+      "number": 4,
+      "title": "Your First Engineering Task",
+      "shortLabel": "Engineering Task",
+      "summary": "Move from progressively faded fill-in scaffolds to an independent top-level Pyodide lab normalizing synthetic evaluation scores.",
+      "estimatedMinutes": 12,
+      "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ3", "M01.L01.OBJ5"],
+      "blockIds": [
+        "M01-L01-B-GP1",
+        "M01-L01-B-GP2",
+        "M01-L01-B-LAB1"
+      ],
+      "keyTakeaways": [
+        "Fill-in scaffolds fade hints step by step before you write and verify top-level Python independently.",
+        "Independent Assessment Mode tracks unassisted passes separately from assisted runs so your mastery signal stays honest."
+      ],
+      "deepDive": {
+        "title": "Top-Level Discipline Before Control Flow",
+        "body": "Lab 1 intentionally constrains solutions to clean top-level statements (`float`, name binding, arithmetic, `==`, and `print`) so your core mental model is solid before adding `if` branches, `try`/`except`, or functions."
+      }
+    },
+    {
+      "id": "ch5-mission-debrief",
+      "number": 5,
+      "title": "Mission Debrief",
+      "shortLabel": "Mission Debrief",
+      "summary": "Prove cross-domain transfer in Lab 2, lock in diagnostic misconception checks, write your own trace explanations, and plan spaced review.",
+      "estimatedMinutes": 13,
+      "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ3", "M01.L01.OBJ4", "M01.L01.OBJ5"],
+      "blockIds": [
+        "M01-L01-B-TRANSFER",
+        "M01-L01-B-LAB2",
+        "M01-L01-B-QUIZ",
+        "M01-L01-UND1",
+        "M01-L01-UND2",
+        "M01-L01-B-REF"
+      ],
+      "keyTakeaways": [
+        "Transferring score normalization to warehouse parcel weights verifies that your conversion and comparison model generalizes beyond AI eval examples.",
+        "Completing a lesson in one sitting does NOT establish long-term retention — spaced retrieval across review intervals (1, 3, 7, 14, and 30 days) is required to lock in durable recall."
+      ],
+      "deepDive": {
+        "title": "Why Finishing Chapter 5 Is Not Long-Term Retention",
+        "body": "Passing every check right after studying measures short-term performance. Durable engineering mastery requires delayed recall without hints — revisit the Review queue when items become due rather than relying on one-sitting completion."
       }
     }
   ],

@@ -20,6 +20,7 @@ import { useProgress } from '@/features/progress/ProgressContext';
 import type { RuntimeEvent } from '@/features/progress/types';
 import { sharedPythonRuntime } from '@/features/python/pythonRuntime';
 import type {
+  PyodideDownloadProgress,
   PythonExecutionResult,
   PythonGradeResult,
   PythonRuntimeState,
@@ -37,6 +38,14 @@ interface PythonLabWorkspaceProps {
 
 const RUNTIME_ONLY_STATUSES = new Set(['stopped', 'timeout', 'worker_error']);
 
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(0)} KB`;
+  return `${(kb / 1024).toFixed(1)} MB`;
+}
+
 export function PythonLabWorkspace({
   lab,
   mode,
@@ -47,6 +56,7 @@ export function PythonLabWorkspace({
   const {
     state,
     saveLabCode,
+    flushPendingSaves,
     recordAssistanceEvent,
     recordRuntimeEvent,
     switchLabVariant,
@@ -84,6 +94,10 @@ export function PythonLabWorkspace({
   const [runtimeDetail, setRuntimeDetail] = useState<string>(
     () => sharedPythonRuntime.getState().detail,
   );
+  const [downloadProgress, setDownloadProgress] = useState<PyodideDownloadProgress | null>(
+    () => sharedPythonRuntime.getDownloadProgress(),
+  );
+  const [retryingInit, setRetryingInit] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [runResult, setRunResult] = useState<PythonExecutionResult | null>(null);
   const [gradeResult, setGradeResult] = useState<PythonGradeResult | null>(null);
@@ -108,11 +122,18 @@ export function PythonLabWorkspace({
   }, [lab.id, activeVariantId]);
 
   useEffect(() => {
-    return sharedPythonRuntime.subscribe((nextState, detail) => {
+    return sharedPythonRuntime.subscribe((nextState, detail, progress) => {
       setRuntimeState(nextState);
       if (detail) setRuntimeDetail(detail);
+      setDownloadProgress(progress ?? null);
     });
   }, []);
+
+  useEffect(() => {
+    return () => {
+      flushPendingSaves();
+    };
+  }, [flushPendingSaves]);
 
   const hintsRevealed =
     variantExposure?.hintsRevealed ?? (activeVariantId === 'v1' ? savedLab?.hintsRevealed ?? 0 : 0);
@@ -252,6 +273,18 @@ export function PythonLabWorkspace({
     setIsBusy(false);
   };
 
+  const handleRetryRuntimeInit = async () => {
+    if (retryingInit) return;
+    setRetryingInit(true);
+    setRunResult(null);
+    setGradeResult(null);
+    try {
+      await sharedPythonRuntime.retryInit();
+    } finally {
+      setRetryingInit(false);
+    }
+  };
+
   const handleResetStarter = () => {
     setCode(resolvedLab.starterCode);
     saveLabCode(lab.id, resolvedLab.starterCode);
@@ -294,6 +327,12 @@ export function PythonLabWorkspace({
 
   const activeResult = gradeResult ?? runResult;
   const isAssessmentMode = effectiveMode === 'assessment';
+  const hasWorkerError =
+    runtimeState === 'error' ||
+    runResult?.status === 'worker_error' ||
+    gradeResult?.status === 'worker_error';
+
+  const progressPercent = downloadProgress?.percent ?? null;
 
   const editorPane = (
     <div style={{ minWidth: 0 }}>
@@ -353,12 +392,114 @@ export function PythonLabWorkspace({
           aria-live="polite"
         >
           {runtimeState === 'idle' && 'Python Idle'}
-          {runtimeState === 'loading' && 'Loading Pyodide...'}
+          {runtimeState === 'loading' &&
+            (progressPercent !== null
+              ? `Loading Pyodide (${progressPercent}%)`
+              : 'Loading Pyodide...')}
           {runtimeState === 'running' && 'Running...'}
           {runtimeState === 'ready' && 'Worker Ready'}
           {runtimeState === 'error' && 'Worker Error'}
         </span>
       </div>
+
+      {/* Measurable Pyodide Initialization Progress Bar */}
+      {runtimeState === 'loading' && (
+        <div
+          className="panel-recessed"
+          role="status"
+          aria-live="polite"
+          data-testid="pyodide-progress-panel"
+          style={{
+            borderRadius: 0,
+            borderLeft: 0,
+            borderRight: 0,
+            borderTop: 0,
+            padding: 'var(--space-2) var(--space-3)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.35rem',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 'var(--space-2)',
+              flexWrap: 'wrap',
+              fontSize: '0.78rem',
+            }}
+          >
+            <span className="mono" style={{ color: 'var(--text-primary)' }}>
+              {downloadProgress
+                ? downloadProgress.phase === 'booting'
+                  ? `Booting ${downloadProgress.currentAsset}...`
+                  : `Downloading ${downloadProgress.currentAsset}`
+                : runtimeDetail}
+            </span>
+            <span className="mono tabular" style={{ color: 'var(--text-muted)' }}>
+              {downloadProgress && downloadProgress.totalBytes > 0
+                ? `${formatBytes(downloadProgress.loadedBytes)} / ${formatBytes(downloadProgress.totalBytes)}${
+                    progressPercent !== null ? ` (${progressPercent}%)` : ''
+                  }`
+                : downloadProgress && downloadProgress.loadedBytes > 0
+                  ? `${formatBytes(downloadProgress.loadedBytes)} downloaded`
+                  : 'Preparing sandbox...'}
+            </span>
+          </div>
+          <div
+            className="progress-bar-track"
+            role="progressbar"
+            aria-label="Pyodide initialization progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressPercent ?? 0}
+          >
+            <div
+              className="progress-bar-fill"
+              style={{ width: `${progressPercent ?? 15}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Recoverable Runtime Error Card */}
+      {hasWorkerError && (
+        <div
+          className="callout callout-fail"
+          role="alert"
+          data-testid="pyodide-error-card"
+          style={{
+            borderRadius: 0,
+            borderRight: 0,
+            borderTop: 0,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 'var(--space-3)',
+          }}
+        >
+          <div style={{ flex: '1 1 240px' }}>
+            <div className="callout-title">Python 3 Worker Initialization Error</div>
+            <p style={{ margin: 0, fontSize: '0.84rem' }}>
+              {runResult?.errorMessage ??
+                gradeResult?.errorMessage ??
+                runtimeDetail ??
+                'The isolated Pyodide WebAssembly worker could not be initialized.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={handleRetryRuntimeInit}
+            disabled={retryingInit || runtimeState === 'loading'}
+          >
+            <RefreshCw size={13} aria-hidden="true" />
+            <span>{retryingInit ? 'Retrying...' : 'Retry Runtime Init'}</span>
+          </button>
+        </div>
+      )}
 
       <PythonCodeEditor
         value={code}
@@ -644,7 +785,11 @@ export function PythonLabWorkspace({
           {solutionRevealed && (
             <div className="panel-recessed">
               <div className="callout-title">Reference Solution ({resolvedLab.variantId})</div>
-              <pre style={{ marginTop: '0.4rem', marginBottom: '0.5rem' }}>
+              <pre
+                tabIndex={0}
+                aria-label={`Reference solution code for variant ${resolvedLab.variantId}`}
+                style={{ marginTop: '0.4rem', marginBottom: '0.5rem' }}
+              >
                 <code>{resolvedLab.solutionCode}</code>
               </pre>
               <p style={{ margin: 0, fontSize: '0.85rem' }}>{resolvedLab.solutionExplanation}</p>

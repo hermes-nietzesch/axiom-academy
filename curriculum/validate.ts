@@ -266,8 +266,16 @@ export function validateCurriculum(
       }
     }
 
+    const narrativeBlockIdSet = new Set<string>();
+    for (const nb of lesson.narrativeBlocks) {
+      if (narrativeBlockIdSet.has(nb.id)) {
+        errors.push(`Duplicate narrativeBlock ID ${nb.id} in lesson ${lesson.lessonId}`);
+      }
+      narrativeBlockIdSet.add(nb.id);
+    }
+
+    const seenBlockIds = new Set<string>();
     if (lesson.blocks) {
-      const seenBlockIds = new Set<string>();
       const guidedPracticeIds = new Set(lesson.guidedPractice.map((g) => g.id));
 
       for (const block of lesson.blocks) {
@@ -301,6 +309,15 @@ export function validateCurriculum(
                 );
               }
             }
+            if (block.narrativeBlockIds) {
+              for (const nbId of block.narrativeBlockIds) {
+                if (!narrativeBlockIdSet.has(nbId)) {
+                  errors.push(
+                    `Block ${block.id} (mechanism_stepper) references unknown narrativeBlockId ${nbId}`,
+                  );
+                }
+              }
+            }
             break;
           case 'editable_experiment': {
             for (const objId of block.objectiveIds) {
@@ -318,6 +335,15 @@ export function validateCurriculum(
                 );
               }
               seenPresetIds.add(preset.id);
+            }
+            if (block.narrativeBlockIds) {
+              for (const nbId of block.narrativeBlockIds) {
+                if (!narrativeBlockIdSet.has(nbId)) {
+                  errors.push(
+                    `Block ${block.id} (editable_experiment) references unknown narrativeBlockId ${nbId}`,
+                  );
+                }
+              }
             }
             break;
           }
@@ -366,10 +392,66 @@ export function validateCurriculum(
             }
             break;
           case 'mission_hook':
+            if (block.narrativeBlockIds) {
+              for (const nbId of block.narrativeBlockIds) {
+                if (!narrativeBlockIdSet.has(nbId)) {
+                  errors.push(
+                    `Block ${block.id} (mission_hook) references unknown narrativeBlockId ${nbId}`,
+                  );
+                }
+              }
+            }
+            break;
           case 'quick_reference':
             break;
         }
       }
+    }
+
+    if (lesson.chapters) {
+      if (!lesson.blocks || lesson.blocks.length === 0) {
+        errors.push(
+          `Lesson ${lesson.lessonId} defines chapters[] without lesson.blocks[]`,
+        );
+      }
+
+      const seenChapterIds = new Set<string>();
+      const claimedBlockIds = new Set<string>();
+
+      lesson.chapters.forEach((chapter, idx) => {
+        if (seenChapterIds.has(chapter.id)) {
+          errors.push(`Duplicate chapter ID ${chapter.id} in lesson ${lesson.lessonId}`);
+        }
+        seenChapterIds.add(chapter.id);
+
+        if (chapter.number !== idx + 1) {
+          errors.push(
+            `Chapter ${chapter.id} in lesson ${lesson.lessonId} must have sequential number ${idx + 1}, got ${chapter.number}`,
+          );
+        }
+
+        for (const objId of chapter.objectiveIds) {
+          if (!lessonObjectiveIds.has(objId)) {
+            errors.push(
+              `Chapter ${chapter.id} in lesson ${lesson.lessonId} references unknown objective ${objId}`,
+            );
+          }
+        }
+
+        for (const blockId of chapter.blockIds) {
+          if (lesson.blocks && !seenBlockIds.has(blockId)) {
+            errors.push(
+              `Chapter ${chapter.id} in lesson ${lesson.lessonId} references unknown blockId ${blockId}`,
+            );
+          }
+          if (claimedBlockIds.has(blockId)) {
+            errors.push(
+              `Block ID ${blockId} is duplicated across chapters in lesson ${lesson.lessonId}`,
+            );
+          }
+          claimedBlockIds.add(blockId);
+        }
+      });
     }
 
     // Bidirectional parity between assessmentMapping and labs/quizzes/recall items (M-5)

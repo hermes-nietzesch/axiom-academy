@@ -2,6 +2,14 @@ import type { LabTestCase } from '@curriculum/schemas/lesson.schema';
 
 export type PythonRuntimeState = 'idle' | 'loading' | 'ready' | 'running' | 'error';
 
+export interface PyodideDownloadProgress {
+  loadedBytes: number;
+  totalBytes: number;
+  percent: number | null;
+  currentAsset: string;
+  phase: 'downloading' | 'booting';
+}
+
 export interface GradeTestSpec {
   id: string;
   code: string;

@@ -2,6 +2,7 @@ import type { LabTestCase } from '@curriculum/schemas/lesson.schema';
 import type {
   GradePythonOptions,
   GradeTestResult,
+  PyodideDownloadProgress,
   PythonExecutionResult,
   PythonGradeResult,
   PythonRuntimeState,
@@ -11,6 +12,8 @@ import type {
   WorkerRunRequest,
 } from './types';
 
+export type { PyodideDownloadProgress } from './types';
+
 export interface WorkerLike {
   onmessage: ((event: MessageEvent<WorkerOutboundMessage>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
@@ -18,7 +21,9 @@ export interface WorkerLike {
   terminate: () => void;
 }
 
-export type WorkerFactory = () => WorkerLike;
+export type WorkerFactory = (
+  onProgress?: (progress: PyodideDownloadProgress) => void,
+) => WorkerLike;
 
 const DEFAULT_EXEC_TIMEOUT_MS = 5000;
 const DEFAULT_INIT_TIMEOUT_MS = 45000;
@@ -26,6 +31,13 @@ const DEFAULT_MAX_OUTPUT_CHARS = 16384;
 const RUNNER_CHANNEL = 'axiom-python-runner';
 const MAX_INBOUND_PAYLOAD_CHARS = 512 * 1024;
 const PYODIDE_BASE_PATH = '/pyodide/v0.29.5/';
+const PYODIDE_ASSET_FILES = [
+  'pyodide.mjs',
+  'pyodide.asm.js',
+  'pyodide.asm.wasm',
+  'python_stdlib.zip',
+  'pyodide-lock.json',
+] as const;
 
 const VALID_RUNTIME_STATES = new Set<PythonRuntimeState>([
   'idle',
@@ -44,36 +56,162 @@ interface PyodideAssetBundle {
 }
 
 let cachedPyodideAssetsPromise: Promise<PyodideAssetBundle> | null = null;
+const activeDownloadListeners = new Set<(progress: PyodideDownloadProgress) => void>();
 
-async function fetchAssetBuffer(url: string): Promise<ArrayBuffer> {
+export function resetPyodideAssetCache(): void {
+  cachedPyodideAssetsPromise = null;
+}
+
+function emitDownloadProgress(progress: PyodideDownloadProgress): void {
+  for (const listener of activeDownloadListeners) {
+    listener(progress);
+  }
+}
+
+async function fetchAssetBuffer(
+  url: string,
+  onProgress: (loaded: number, total: number | null) => void,
+): Promise<ArrayBuffer> {
   const response = await fetch(url, { credentials: 'same-origin' });
   if (!response.ok) {
     throw new Error(`Failed to fetch self-hosted Pyodide asset ${url}: HTTP ${response.status}`);
   }
-  return response.arrayBuffer();
+
+  const headerValue = response.headers?.get('Content-Length');
+  const parsedLength = headerValue ? Number(headerValue) : NaN;
+  const total = Number.isFinite(parsedLength) && parsedLength > 0 ? parsedLength : null;
+
+  onProgress(0, total);
+
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const buffer = await response.arrayBuffer();
+    onProgress(buffer.byteLength, total ?? buffer.byteLength);
+    return buffer;
+  }
+
+  const chunks: Uint8Array[] = [];
+  let loaded = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value && value.byteLength > 0) {
+      chunks.push(value);
+      loaded += value.byteLength;
+      onProgress(loaded, total);
+    }
+  }
+
+  const combined = new Uint8Array(loaded);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  onProgress(loaded, total ?? loaded);
+  return combined.buffer;
 }
 
-function loadPyodideAssetBundle(): Promise<PyodideAssetBundle> {
+function loadPyodideAssetBundle(
+  onProgress?: (progress: PyodideDownloadProgress) => void,
+): Promise<PyodideAssetBundle> {
+  if (onProgress) {
+    activeDownloadListeners.add(onProgress);
+  }
+
   if (!cachedPyodideAssetsPromise) {
-    cachedPyodideAssetsPromise = Promise.all([
-      fetchAssetBuffer(`${PYODIDE_BASE_PATH}pyodide.mjs`),
-      fetchAssetBuffer(`${PYODIDE_BASE_PATH}pyodide.asm.js`),
-      fetchAssetBuffer(`${PYODIDE_BASE_PATH}pyodide.asm.wasm`),
-      fetchAssetBuffer(`${PYODIDE_BASE_PATH}python_stdlib.zip`),
-      fetchAssetBuffer(`${PYODIDE_BASE_PATH}pyodide-lock.json`),
-    ])
-      .then(([mjs, asmJs, asmWasm, stdlib, lockJson]) => ({
-        mjs,
-        asmJs,
-        asmWasm,
-        stdlib,
-        lockJson,
-      }))
+    const assetState = new Map<string, { loaded: number; total: number | null }>();
+    for (const file of PYODIDE_ASSET_FILES) {
+      assetState.set(file, { loaded: 0, total: null });
+    }
+
+    const reportAggregate = (currentAsset: string) => {
+      let loadedBytes = 0;
+      let totalBytes = 0;
+      let allTotalsKnown = true;
+
+      for (const entry of assetState.values()) {
+        loadedBytes += entry.loaded;
+        if (entry.total !== null && entry.total > 0) {
+          totalBytes += entry.total;
+        } else {
+          allTotalsKnown = false;
+        }
+      }
+
+      const percent =
+        allTotalsKnown && totalBytes > 0
+          ? Math.min(100, Math.round((loadedBytes / totalBytes) * 100))
+          : null;
+
+      emitDownloadProgress({
+        loadedBytes,
+        totalBytes,
+        percent,
+        currentAsset,
+        phase: 'downloading',
+      });
+    };
+
+    cachedPyodideAssetsPromise = Promise.all(
+      PYODIDE_ASSET_FILES.map((filename) =>
+        fetchAssetBuffer(`${PYODIDE_BASE_PATH}${filename}`, (loaded, total) => {
+          assetState.set(filename, { loaded, total });
+          reportAggregate(filename);
+        }),
+      ),
+    )
+      .then(([mjs, asmJs, asmWasm, stdlib, lockJson]) => {
+        const totalLoaded =
+          mjs.byteLength +
+          asmJs.byteLength +
+          asmWasm.byteLength +
+          stdlib.byteLength +
+          lockJson.byteLength;
+        emitDownloadProgress({
+          loadedBytes: totalLoaded,
+          totalBytes: totalLoaded,
+          percent: 100,
+          currentAsset: 'pyodide.asm.wasm',
+          phase: 'booting',
+        });
+        return {
+          mjs,
+          asmJs,
+          asmWasm,
+          stdlib,
+          lockJson,
+        };
+      })
       .catch((err) => {
         cachedPyodideAssetsPromise = null;
         throw err;
+      })
+      .finally(() => {
+        activeDownloadListeners.clear();
       });
+  } else {
+    void cachedPyodideAssetsPromise.then((bundle) => {
+      if (!onProgress) return;
+      const totalBytes =
+        bundle.mjs.byteLength +
+        bundle.asmJs.byteLength +
+        bundle.asmWasm.byteLength +
+        bundle.stdlib.byteLength +
+        bundle.lockJson.byteLength;
+      onProgress({
+        loadedBytes: totalBytes,
+        totalBytes,
+        percent: 100,
+        currentAsset: 'pyodide.asm.wasm',
+        phase: 'booting',
+      });
+      activeDownloadListeners.delete(onProgress);
+    });
   }
+
   return cachedPyodideAssetsPromise;
 }
 
@@ -118,15 +256,18 @@ export class IframePythonRunner implements WorkerLike {
   private readonly iframe: HTMLIFrameElement;
   private readonly sessionToken: string;
   private readonly messageHandler: (event: MessageEvent) => void;
+  private readonly onProgress?: (progress: PyodideDownloadProgress) => void;
   private bootstrapped = false;
   private readyForRequests = false;
   private terminated = false;
   private queuedRequests: WorkerRunRequest[] = [];
 
-  constructor() {
+  constructor(onProgress?: (progress: PyodideDownloadProgress) => void) {
     if (typeof document === 'undefined' || typeof window === 'undefined') {
       throw new Error('IframePythonRunner requires a browser DOM environment.');
     }
+
+    this.onProgress = onProgress;
 
     this.sessionToken = createSessionToken();
     const iframe = document.createElement('iframe');
@@ -236,7 +377,11 @@ export class IframePythonRunner implements WorkerLike {
 
   private async bootstrapSandbox(): Promise<void> {
     try {
-      const bundle = await loadPyodideAssetBundle();
+      const bundle = await loadPyodideAssetBundle((progress) => {
+        if (!this.terminated) {
+          this.onProgress?.(progress);
+        }
+      });
       if (this.terminated || !this.iframe.contentWindow) return;
       const cloned = cloneAssetBundle(bundle);
       this.iframe.contentWindow.postMessage(
@@ -300,10 +445,15 @@ export class IframePythonRunner implements WorkerLike {
   }
 }
 
-type StateListener = (state: PythonRuntimeState, detail?: string) => void;
+type StateListener = (
+  state: PythonRuntimeState,
+  detail?: string,
+  downloadProgress?: PyodideDownloadProgress | null,
+) => void;
 
 interface PendingRequest {
   requestId: string;
+  requestType: WorkerRunRequest['type'];
   mode: 'run' | 'grade';
   targetWorker: WorkerLike;
   startedAt: number;
@@ -326,6 +476,7 @@ interface PendingRequest {
  * - Sandboxed opaque-origin iframe + CSP worker transport in browsers (and pluggable WorkerFactory for tests)
  * - Fresh interpreter per `gradeLab(...)` call to prevent interpreter poisoning (H-2)
  * - Separate init and exec timeouts, clearing `initTimer` as soon as execution starts (L-4)
+ * - Measurable streaming asset download progress and `retryInit()` recovery
  * - Immediate manual `stop()` and automatic crash recovery
  */
 export class PythonRuntimeManager {
@@ -334,6 +485,7 @@ export class PythonRuntimeManager {
   private workerFactory: WorkerFactory;
   private state: PythonRuntimeState = 'idle';
   private detail = 'Python runtime idle (loads on first Run)';
+  private downloadProgress: PyodideDownloadProgress | null = null;
   private listeners = new Set<StateListener>();
   private pending: PendingRequest | null = null;
   private requestCounter = 0;
@@ -343,7 +495,7 @@ export class PythonRuntimeManager {
   private lastRunMs: number | null = null;
 
   constructor(workerFactory?: WorkerFactory) {
-    this.workerFactory = workerFactory ?? (() => new IframePythonRunner());
+    this.workerFactory = workerFactory ?? ((onProgress) => new IframePythonRunner(onProgress));
   }
 
   getState(): { state: PythonRuntimeState; detail: string; hasWorker: boolean } {
@@ -352,6 +504,10 @@ export class PythonRuntimeManager {
       detail: this.detail,
       hasWorker: this.worker !== null || this.gradingWorker !== null,
     };
+  }
+
+  getDownloadProgress(): PyodideDownloadProgress | null {
+    return this.downloadProgress;
   }
 
   getTimings(): PythonRuntimeTimings {
@@ -364,19 +520,37 @@ export class PythonRuntimeManager {
 
   subscribe(listener: StateListener): () => void {
     this.listeners.add(listener);
-    listener(this.state, this.detail);
+    listener(this.state, this.detail, this.downloadProgress);
     return () => {
       this.listeners.delete(listener);
     };
   }
 
+  private setDownloadProgress(progress: PyodideDownloadProgress | null): void {
+    this.downloadProgress = progress;
+    if (progress && this.state === 'loading') {
+      this.detail =
+        progress.phase === 'booting'
+          ? 'Booting Pyodide WebAssembly runtime...'
+          : progress.percent !== null
+            ? `Downloading ${progress.currentAsset} (${progress.percent}%)...`
+            : `Downloading ${progress.currentAsset}...`;
+    }
+    for (const listener of this.listeners) {
+      listener(this.state, this.detail, this.downloadProgress);
+    }
+  }
+
   private setState(state: PythonRuntimeState, detail?: string): void {
     this.state = state;
+    if (state !== 'loading') {
+      this.downloadProgress = null;
+    }
     if (detail !== undefined) {
       this.detail = detail;
     }
     for (const listener of this.listeners) {
-      listener(this.state, this.detail);
+      listener(this.state, this.detail, this.downloadProgress);
     }
   }
 
@@ -417,9 +591,11 @@ export class PythonRuntimeManager {
       }
 
       if (msg.type === 'result') {
-        this.lastRunMs = msg.durationMs;
-        if (active.wasWarm && mode === 'run') {
-          this.warmRunMs = msg.durationMs;
+        if (active.requestType !== 'init') {
+          this.lastRunMs = msg.durationMs;
+          if (active.wasWarm && mode === 'run') {
+            this.warmRunMs = msg.durationMs;
+          }
         }
         if (mode === 'grade') {
           this.setState(
@@ -427,7 +603,10 @@ export class PythonRuntimeManager {
             this.worker ? 'Grading complete' : 'Grading complete (isolated runtime disposed)',
           );
         } else {
-          this.setState('ready', 'Execution complete');
+          this.setState(
+            'ready',
+            active.requestType === 'init' ? 'Python 3 runtime ready' : 'Execution complete',
+          );
         }
         active.resolve({
           kind: 'ok',
@@ -469,7 +648,11 @@ export class PythonRuntimeManager {
 
   private ensureRunWorker(): WorkerLike {
     if (this.worker) return this.worker;
-    const worker = this.workerFactory();
+    const worker = this.workerFactory((progress) => {
+      if (this.worker === worker) {
+        this.setDownloadProgress(progress);
+      }
+    });
     this.attachWorkerHandlers(worker, 'run');
     this.worker = worker;
     return worker;
@@ -477,7 +660,11 @@ export class PythonRuntimeManager {
 
   private spawnFreshGradingWorker(): WorkerLike {
     this.terminateGradingWorker();
-    const worker = this.workerFactory();
+    const worker = this.workerFactory((progress) => {
+      if (this.gradingWorker === worker) {
+        this.setDownloadProgress(progress);
+      }
+    });
     this.attachWorkerHandlers(worker, 'grade');
     this.gradingWorker = worker;
     return worker;
@@ -562,6 +749,26 @@ export class PythonRuntimeManager {
     }
   }
 
+  /**
+   * Resets any failed asset cache or error state and cleanly re-initializes
+   * the persistent Python 3 runner so learners can recover from slow or
+   * interrupted networks.
+   */
+  async retryInit(options: Pick<RunPythonOptions, 'initTimeoutMs'> = {}): Promise<void> {
+    this.stop('Resetting Python 3 runtime...');
+    resetPyodideAssetCache();
+    this.coldInitMs = null;
+    this.downloadProgress = null;
+
+    const initTimeoutMs = options.initTimeoutMs ?? DEFAULT_INIT_TIMEOUT_MS;
+    await this.sendWorkerRequest(
+      { type: 'init' },
+      'run',
+      DEFAULT_EXEC_TIMEOUT_MS,
+      initTimeoutMs,
+    );
+  }
+
   private sendWorkerRequest(
     request: Omit<WorkerRunRequest, 'requestId'>,
     mode: 'run' | 'grade',
@@ -596,6 +803,7 @@ export class PythonRuntimeManager {
     }>((resolve) => {
       const pending: PendingRequest = {
         requestId,
+        requestType: request.type,
         mode,
         targetWorker,
         startedAt: performance.now(),

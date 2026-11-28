@@ -6,10 +6,12 @@ import {
   CURRICULUM_CATALOG,
   M01_DIAGNOSTIC,
   M01_L01,
+  resolveLessonChapters,
 } from '@curriculum/index';
 import type {
   CurriculumCatalog,
   InstructionalBlock,
+  LessonChapter,
   LessonPack,
 } from '@curriculum/schemas/lesson.schema';
 import { validateCurriculum } from '@curriculum/validate';
@@ -468,11 +470,98 @@ describe('B2 Declarative Block Reuse & Dynamic Next-Action Scheduling', () => {
     expect(screen.getByText(/M02 Lab 1: Parse Status Code/i)).toBeInTheDocument();
     expect(screen.getByText(/M02 Lab 2 \(Transfer\): Retry Delay Check/i)).toBeInTheDocument();
     expect(screen.getByText(/Next Up: M02-L02 — Retries, Timeouts & Backoff/i)).toBeInTheDocument();
-    expect(screen.getByTestId('name-binding-stepper')).toBeInTheDocument();
-    expect(screen.getByTestId('type-conversion-playground')).toBeInTheDocument();
+    expect(await screen.findByTestId('name-binding-stepper', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(
+      await screen.findByTestId('type-conversion-playground', {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
     expect(screen.getByTestId('editable-experiment')).toBeInTheDocument();
     expect(screen.getByTestId('understanding-check')).toBeInTheDocument();
-  });
+  }, 15_000);
+
+  it('proves resolveLessonChapters + BlockRenderer blockIds reuse across a multi-chapter synthetic M02-L01 lesson', async () => {
+    const { catalog, lesson } = buildSyntheticM02Fixture(true);
+    const chapters: LessonChapter[] = [
+      {
+        id: 'm02-ch1',
+        number: 1,
+        title: 'Chapter 1: Contract Hook & Prediction',
+        shortLabel: 'Hook',
+        summary: 'See why raw status text fails numeric comparisons.',
+        estimatedMinutes: 8,
+        objectiveIds: ['M02.L01.OBJ1'],
+        blockIds: ['M02-L01-B-HOOK', 'M02-L01-B-OBJ', 'M02-L01-B-PRED'],
+      },
+      {
+        id: 'm02-ch2',
+        number: 2,
+        title: 'Chapter 2: Visual Instruments & Worked Trace',
+        shortLabel: 'Instruments',
+        summary: 'Explore binding and type conversion interactively.',
+        estimatedMinutes: 12,
+        objectiveIds: ['M02.L01.OBJ1', 'M02.L01.OBJ2'],
+        blockIds: ['M02-L01-B-VIS1', 'M02-L01-B-VIS2', 'M02-L01-B-EXP', 'M02-L01-B-WE'],
+      },
+      {
+        id: 'm02-ch3',
+        number: 3,
+        title: 'Chapter 3: Scaffolds, Labs & Debrief',
+        shortLabel: 'Labs & Debrief',
+        summary: 'Complete labs, transfer task, checks, and reference.',
+        estimatedMinutes: 10,
+        objectiveIds: ['M02.L01.OBJ1', 'M02.L01.OBJ2'],
+        blockIds: [
+          'M02-L01-B-GP1',
+          'M02-L01-B-LAB1',
+          'M02-L01-B-QUIZ',
+          'M02-L01-B-RET1',
+          'M02-L01-B-TRANSFER',
+          'M02-L01-B-LAB2',
+          'M02-L01-B-REF',
+        ],
+      },
+    ];
+    lesson.chapters = chapters;
+
+    const validation = validateCurriculum(
+      catalog,
+      [M01_L01, lesson as LessonPack],
+      [M01_DIAGNOSTIC],
+    );
+    expect(validation.errors).toEqual([]);
+    expect(validation.valid).toBe(true);
+
+    const resolvedChapters = resolveLessonChapters(lesson as LessonPack);
+    expect(resolvedChapters).toHaveLength(3);
+    expect(resolvedChapters[1].id).toBe('m02-ch2');
+
+    // Render only Chapter 2 blocks via BlockRenderer blockIds prop
+    const { container } = render(
+      React.createElement(
+        MemoryRouter,
+        null,
+        React.createElement(
+          ProgressProvider,
+          null,
+          React.createElement(BlockRenderer, {
+            lesson,
+            blockIds: resolvedChapters[1].blockIds,
+          }),
+        ),
+      ),
+    );
+
+    expect(await screen.findByTestId('name-binding-stepper', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(
+      await screen.findByTestId('type-conversion-playground', {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('editable-experiment')).toBeInTheDocument();
+    expect(container.querySelector('[data-block-type="worked_example"]')).not.toBeNull();
+
+    // Chapter 1 and Chapter 3 blocks must NOT render when scoped to Chapter 2 blockIds
+    expect(container.querySelector('[data-block-type="mission_hook"]')).toBeNull();
+    expect(container.querySelector('[data-block-type="independent_lab"]')).toBeNull();
+    expect(container.querySelector('[data-block-type="quick_reference"]')).toBeNull();
+  }, 15_000);
 
   it('synthesizes reusable B2 blocks via resolveLessonBlocks when a synthetic M02-L01 omits blocks[]', async () => {
     const { catalog, lesson } = buildSyntheticM02Fixture(false);
