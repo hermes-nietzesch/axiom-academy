@@ -6,12 +6,15 @@ import {
   M01_L01,
 } from '@curriculum/index';
 import { useProgress } from '@/features/progress/ProgressContext';
-import { getEffectiveObjectiveStatus } from '@/features/review/scheduler';
+import {
+  COMPETENCY_DIMENSIONS,
+  getEffectiveObjectiveStatus,
+} from '@/features/review/scheduler';
 
 export function ModuleOverviewPage() {
   const { id = 'M01' } = useParams();
   const mod = getModuleById(id);
-  const { state } = useProgress();
+  const { state, getObjectiveDimensions } = useProgress();
 
   if (!mod) {
     return (
@@ -137,7 +140,8 @@ export function ModuleOverviewPage() {
                   <tr>
                     <th>Objective ID</th>
                     <th>Observable Skill</th>
-                    <th>Status</th>
+                    <th>Readiness &amp; Flags</th>
+                    <th>Competency Dimensions</th>
                     <th>Independent Passes</th>
                   </tr>
                 </thead>
@@ -145,6 +149,7 @@ export function ModuleOverviewPage() {
                   {M01_L01.objectives.map((obj) => {
                     const prog = state.objectives[obj.id];
                     const status = getEffectiveObjectiveStatus(prog);
+                    const derived = getObjectiveDimensions(obj.id);
                     const badgeCls =
                       status === 'demonstrated'
                         ? 'badge-pass'
@@ -158,9 +163,50 @@ export function ModuleOverviewPage() {
                         <td className="mono">{obj.id}</td>
                         <td>{obj.observableSkill}</td>
                         <td>
-                          <span className={`badge ${badgeCls}`}>
-                            {status.replace('_', ' ')}
-                          </span>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+                            <span className={`badge ${badgeCls}`}>
+                              {status.replace('_', ' ')}
+                            </span>
+                            {prog?.historicalAttainment && (
+                              <span className="badge badge-pass">historical attainment</span>
+                            )}
+                            {prog?.legacyUnverified && (
+                              <span className="badge badge-amber">legacy unverified</span>
+                            )}
+                            {prog?.needsReview && (
+                              <span className="badge badge-fail" title={prog.needsReviewReason ?? undefined}>
+                                needs review{prog.needsReviewReason ? `: ${prog.needsReviewReason}` : ''}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+                            {COMPETENCY_DIMENSIONS.map((dim) => {
+                              const met = derived.dimensions[dim];
+                              const required = Boolean(obj.evidenceRequirements[dim]);
+                              const cls = met
+                                ? 'badge-pass'
+                                : required
+                                  ? 'badge-amber'
+                                  : '';
+                              return (
+                                <span
+                                  key={dim}
+                                  className={`badge ${cls}`}
+                                  title={
+                                    met
+                                      ? `${dim}: verified`
+                                      : required
+                                        ? `${dim}: required`
+                                        : `${dim}: optional`
+                                  }
+                                >
+                                  {dim}: {met ? '✓' : required ? 'pending' : '—'}
+                                </span>
+                              );
+                            })}
+                          </div>
                         </td>
                         <td className="mono tabular">{prog?.independentPasses ?? 0}</td>
                       </tr>

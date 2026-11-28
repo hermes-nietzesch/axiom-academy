@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, RotateCcw, ShieldAlert, Upload } from 'lucide-react';
+import { AlertTriangle, Download, RotateCcw, ShieldAlert, Trash2, Upload } from 'lucide-react';
 import { useProgress } from '@/features/progress/ProgressContext';
 import {
   exportProgressJson,
@@ -9,6 +9,9 @@ import {
 export function SettingsPage() {
   const {
     state,
+    quarantinedRaw,
+    lastStorageError,
+    clearQuarantinedProgress,
     setTheme,
     setReducedMotion,
     importProgressState,
@@ -25,7 +28,7 @@ export function SettingsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `axiom-progress-v1-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `axiom-progress-v2-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
     setStatusMsg({ tone: 'pass', text: 'Exported local progress JSON file.' });
@@ -53,6 +56,17 @@ export function SettingsPage() {
     e.target.value = '';
   };
 
+  const handleDownloadQuarantined = () => {
+    if (!quarantinedRaw) return;
+    const blob = new Blob([quarantinedRaw.raw], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `axiom-quarantined-${quarantinedRaw.timestamp.slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleResetAll = async () => {
     await resetProgressState();
     setConfirmReset(false);
@@ -73,6 +87,19 @@ export function SettingsPage() {
           </p>
         </div>
       </header>
+
+      {lastStorageError && (
+        <div role="alert" className="callout callout-fail">
+          <div className="callout-title" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <AlertTriangle size={14} color="var(--fail)" aria-hidden="true" />
+            <span>Storage Write Error</span>
+          </div>
+          <p style={{ margin: 0, fontSize: '0.88rem' }}>
+            Failed to persist your latest progress update to browser storage: {lastStorageError}.
+            Export a JSON backup below to avoid losing changes.
+          </p>
+        </div>
+      )}
 
       {statusMsg && (
         <div
@@ -140,7 +167,7 @@ export function SettingsPage() {
           <div className="panel-recessed">
             <h3>Export Snapshot</h3>
             <p style={{ fontSize: '0.86rem' }}>
-              Downloads schema-versioned JSON (<code>schemaVersion: 1</code>) containing objective
+              Downloads schema-versioned JSON (<code>schemaVersion: 2</code>) containing objective
               mastery, lab code, review intervals, diagnostic results, and notes.
             </p>
             <div className="mono" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: 'var(--space-3)' }}>
@@ -196,6 +223,52 @@ export function SettingsPage() {
           </div>
         </div>
       </section>
+
+      {/* Quarantined Storage Recovery */}
+      {quarantinedRaw && (
+        <section className="panel" aria-labelledby="quarantine-heading">
+          <h2
+            id="quarantine-heading"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}
+          >
+            <AlertTriangle size={18} color="var(--amber)" aria-hidden="true" />
+            Quarantined Storage Recovery
+          </h2>
+          <p style={{ fontSize: '0.88rem' }}>
+            A corrupted or invalid progress payload was rescued from{' '}
+            <code>{quarantinedRaw.source}</code> on{' '}
+            <span className="mono">{quarantinedRaw.timestamp}</span> instead of being silently
+            discarded. Error: <code>{quarantinedRaw.error}</code>
+          </p>
+          <label htmlFor="quarantined-raw-json" className="sr-only">
+            Quarantined raw JSON blob
+          </label>
+          <textarea
+            id="quarantined-raw-json"
+            readOnly
+            className="textarea-input mono"
+            style={{ fontSize: '0.78rem', minHeight: '110px', marginBottom: 'var(--space-3)' }}
+            value={quarantinedRaw.raw}
+          />
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+            <button type="button" className="btn btn-sm btn-primary" onClick={handleDownloadQuarantined}>
+              <Download size={14} aria-hidden="true" />
+              <span>Download Quarantined Blob</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                clearQuarantinedProgress();
+                setStatusMsg({ tone: 'pass', text: 'Cleared quarantined storage record.' });
+              }}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>Clear Quarantine</span>
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Reset Control */}
       <section className="panel" aria-labelledby="reset-heading">

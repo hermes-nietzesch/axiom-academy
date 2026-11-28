@@ -2,6 +2,11 @@ import type { LabTestCase } from '@curriculum/schemas/lesson.schema';
 
 export type PythonRuntimeState = 'idle' | 'loading' | 'ready' | 'running' | 'error';
 
+export interface GradeTestSpec {
+  id: string;
+  code: string;
+}
+
 export interface GradeTestResult {
   id: string;
   label: string;
@@ -26,10 +31,19 @@ export interface PythonGradeResult extends PythonExecutionResult {
   cases: GradeTestResult[];
 }
 
+export interface PythonRuntimeTimings {
+  coldInitMs: number | null;
+  warmRunMs: number | null;
+  lastRunMs: number | null;
+}
+
 export interface WorkerRunRequest {
   type: 'init' | 'run' | 'grade';
   requestId: string;
   script?: string;
+  code?: string;
+  tests?: GradeTestSpec[];
+  maxOutputChars?: number;
 }
 
 export interface WorkerStatusMessage {

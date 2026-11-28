@@ -77,11 +77,13 @@ export function AppShell({ children }: AppShellProps) {
       <header className="app-header">
         <div className="app-header-inner">
           <div className="brand-group">
-            <Link to="/" className="brand-link" aria-label="AXIOM Mission Control">
+            <Link to="/" className="brand-link">
               <span className="brand-mark" aria-hidden="true">
                 AX
               </span>
-              <span>AXIOM</span>
+              <span>
+                AXIOM<span className="sr-only"> Mission Control</span>
+              </span>
             </Link>
             <span className="brand-subtitle">
               AI Evaluation Academy · v0.1

@@ -373,7 +373,7 @@
   align-items: flex-start;
   gap: var(--space-3);
   padding: var(--space-3);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background-color: var(--bg-recessed);
   cursor: pointer;
@@ -381,8 +381,13 @@
   transition: border-color var(--transition-fast), background-color var(--transition-fast);
 }
 
-.choice-option:hover {
+.choice-option:hover:not(:disabled) {
   border-color: var(--accent-primary);
+}
+
+.choice-option:disabled {
+  cursor: default;
+  opacity: 0.9;
 }
 
 .choice-option.selected {

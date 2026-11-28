@@ -5,7 +5,10 @@ import type {
   CurriculumCatalog,
   DiagnosticPack,
   LabDefinition,
+  LabVariant,
   LessonPack,
+  MisconceptionCheck,
+  MisconceptionCheckVariant,
   ModuleCatalogEntry,
   ObjectiveSchema,
   RecallItem,
@@ -106,4 +109,121 @@ export function getAllPublishedObjectives(): Array<{
 
 export function getAllRecallItems(): RecallItem[] {
   return PUBLISHED_LESSONS.flatMap((lesson) => lesson.recallItems);
+}
+
+export function getLessonByLabId(labId: string): LessonPack | undefined {
+  return PUBLISHED_LESSONS.find((lesson) =>
+    lesson.independentExercise.some((lab) => lab.id === labId),
+  );
+}
+
+export function getObjectiveById(objectiveId: string): {
+  moduleId: string;
+  lessonId: string;
+  lessonVersion: string;
+  objective: CurriculumObjective;
+} | undefined {
+  for (const lesson of PUBLISHED_LESSONS) {
+    const objective = lesson.objectives.find((o) => o.id === objectiveId);
+    if (objective) {
+      return {
+        moduleId: lesson.moduleId,
+        lessonId: lesson.lessonId,
+        lessonVersion: lesson.version,
+        objective,
+      };
+    }
+  }
+  return undefined;
+}
+
+export function getResolvedLabVariant(
+  lab: LabDefinition,
+  variantId = 'v1',
+): {
+  variantId: string;
+  title: string;
+  contextLabel: string;
+  prompt: string;
+  requirements: string[];
+  starterCode: string;
+  solutionCode: string;
+  solutionExplanation: string;
+  expectedOutputs: string[];
+  tests: LabDefinition['tests'];
+  contentVersion: string;
+  testVersion: string;
+} {
+  if (variantId !== 'v1' && lab.variants) {
+    const found: LabVariant | undefined = lab.variants.find((v) => v.variantId === variantId);
+    if (found) {
+      return {
+        variantId: found.variantId,
+        title: found.title,
+        contextLabel: found.contextLabel,
+        prompt: found.prompt,
+        requirements: found.requirements,
+        starterCode: found.starterCode,
+        solutionCode: found.solutionCode,
+        solutionExplanation: found.solutionExplanation,
+        expectedOutputs: found.expectedOutputs,
+        tests: found.tests,
+        contentVersion: found.contentVersion ?? lab.contentVersion ?? '0.1.0',
+        testVersion: found.testVersion ?? lab.testVersion ?? '0.1.0',
+      };
+    }
+  }
+  return {
+    variantId: 'v1',
+    title: lab.title,
+    contextLabel: lab.contextLabel,
+    prompt: lab.prompt,
+    requirements: lab.requirements,
+    starterCode: lab.starterCode,
+    solutionCode: lab.solutionCode,
+    solutionExplanation: lab.solutionExplanation,
+    expectedOutputs: lab.expectedOutputs,
+    tests: lab.tests,
+    contentVersion: lab.contentVersion ?? '0.1.0',
+    testVersion: lab.testVersion ?? '0.1.0',
+  };
+}
+
+export function getResolvedQuizVariant(
+  check: MisconceptionCheck,
+  variantId = 'v1',
+): {
+  variantId: string;
+  question: string;
+  codeSnippet?: string;
+  options: MisconceptionCheck['options'];
+  correctOptionId: string;
+  explanation: string;
+  contentVersion: string;
+} {
+  if (variantId !== 'v1' && check.variants) {
+    const found: MisconceptionCheckVariant | undefined = check.variants.find(
+      (v) => v.variantId === variantId,
+    );
+    if (found) {
+      return {
+        variantId: found.variantId,
+        question: found.question,
+        codeSnippet: found.codeSnippet,
+        options: found.options,
+        correctOptionId: found.correctOptionId,
+        explanation: found.explanation,
+        contentVersion: check.contentVersion ?? '0.1.0',
+      };
+    }
+  }
+  return {
+    variantId: 'v1',
+    question: check.question,
+    codeSnippet: check.codeSnippet,
+    options: check.options,
+    correctOptionId: check.correctOptionId,
+    explanation: check.explanation,
+    contentVersion: check.contentVersion ?? '0.1.0',
+  };
 }

@@ -37,9 +37,26 @@ export const CurriculumCatalogSchema = z.object({
   modules: z.array(ModuleCatalogEntrySchema).length(12),
 });
 
+export const CompetencyDimensionSchema = z.enum([
+  'recognition',
+  'understanding',
+  'implementation',
+  'transfer',
+  'retention',
+]);
+
+export const EvidenceRequirementsSchema = z.object({
+  recognition: z.boolean().default(false),
+  understanding: z.boolean().default(false),
+  implementation: z.boolean().default(false),
+  transfer: z.boolean().default(false),
+  retention: z.boolean().default(false),
+});
+
 export const ObjectiveSchema = z.object({
   id: z.string().min(1),
   observableSkill: z.string().min(1),
+  evidenceRequirements: EvidenceRequirementsSchema,
 });
 
 export const ReferenceSchema = z.object({
@@ -54,6 +71,21 @@ export const LabTestCaseSchema = z.object({
   label: z.string().min(1),
   code: z.string().min(1),
   hintOnFail: z.string().min(1),
+});
+
+export const LabVariantSchema = z.object({
+  variantId: z.string().min(1),
+  title: z.string().min(1),
+  contextLabel: z.string().min(1),
+  prompt: z.string().min(1),
+  requirements: z.array(z.string().min(1)).min(1),
+  starterCode: z.string().min(1),
+  solutionCode: z.string().min(1),
+  solutionExplanation: z.string().min(1),
+  expectedOutputs: z.array(z.string().min(1)).min(1),
+  tests: z.array(LabTestCaseSchema).min(1),
+  contentVersion: z.string().min(1).optional(),
+  testVersion: z.string().min(1).optional(),
 });
 
 export const LabDefinitionSchema = z.object({
@@ -82,6 +114,9 @@ export const LabDefinitionSchema = z.object({
   }),
   expectedOutputs: z.array(z.string().min(1)).min(1),
   tests: z.array(LabTestCaseSchema).min(1),
+  contentVersion: z.string().min(1).optional(),
+  testVersion: z.string().min(1).optional(),
+  variants: z.array(LabVariantSchema).optional(),
 });
 
 export const NarrativeBlockSchema = z.object({
@@ -160,6 +195,22 @@ export const GuidedPracticeSchema = z.object({
   explanation: z.string().min(1),
 });
 
+export const MisconceptionCheckVariantSchema = z.object({
+  variantId: z.string().min(1),
+  question: z.string().min(1),
+  codeSnippet: z.string().optional(),
+  options: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        text: z.string().min(1),
+      }),
+    )
+    .min(3),
+  correctOptionId: z.string().min(1),
+  explanation: z.string().min(1),
+});
+
 export const MisconceptionCheckSchema = z.object({
   id: z.string().min(1),
   objectiveId: z.string().min(1),
@@ -175,6 +226,8 @@ export const MisconceptionCheckSchema = z.object({
     .min(3),
   correctOptionId: z.string().min(1),
   explanation: z.string().min(1),
+  contentVersion: z.string().min(1).optional(),
+  variants: z.array(MisconceptionCheckVariantSchema).optional(),
 });
 
 export const RecallItemSchema = z.object({
@@ -272,11 +325,15 @@ export const DiagnosticPackSchema = z.object({
   }),
 });
 
+export type CompetencyDimension = z.infer<typeof CompetencyDimensionSchema>;
+export type EvidenceRequirements = z.infer<typeof EvidenceRequirementsSchema>;
 export type CurriculumCatalog = z.infer<typeof CurriculumCatalogSchema>;
 export type ModuleCatalogEntry = z.infer<typeof ModuleCatalogEntrySchema>;
 export type LessonPack = z.infer<typeof LessonPackSchema>;
 export type LabDefinition = z.infer<typeof LabDefinitionSchema>;
+export type LabVariant = z.infer<typeof LabVariantSchema>;
 export type LabTestCase = z.infer<typeof LabTestCaseSchema>;
 export type RecallItem = z.infer<typeof RecallItemSchema>;
 export type DiagnosticPack = z.infer<typeof DiagnosticPackSchema>;
 export type MisconceptionCheck = z.infer<typeof MisconceptionCheckSchema>;
+export type MisconceptionCheckVariant = z.infer<typeof MisconceptionCheckVariantSchema>;

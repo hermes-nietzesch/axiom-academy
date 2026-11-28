@@ -15,6 +15,7 @@ interface PythonCodeEditorProps {
   theme: ThemeMode;
   ariaLabel: string;
   readOnly?: boolean;
+  isBusy?: boolean;
 }
 
 function buildAxiomTheme(theme: ThemeMode) {
@@ -45,9 +46,9 @@ function buildAxiomTheme(theme: ThemeMode) {
     { tag: tags.keyword, color: isDark ? '#7dd3fc' : '#0369a1', fontWeight: '600' },
     { tag: [tags.name, tags.deleted, tags.character], color: isDark ? '#e8edf4' : '#141b24' },
     { tag: [tags.function(tags.variableName), tags.labelName], color: isDark ? '#5eead4' : '#0f766e' },
-    { tag: [tags.string, tags.special(tags.string)], color: isDark ? '#fbbf24' : '#b45309' },
+    { tag: [tags.string, tags.special(tags.string)], color: isDark ? '#fbbf24' : '#92400e' },
     { tag: [tags.number, tags.bool, tags.null], color: isDark ? '#c4b5fd' : '#6d28d9' },
-    { tag: tags.comment, color: isDark ? '#7e8fa6' : '#64748b', fontStyle: 'italic' },
+    { tag: tags.comment, color: isDark ? '#8b9bb0' : '#475569', fontStyle: 'italic' },
     { tag: tags.operator, color: isDark ? '#94a3b8' : '#475569' },
     { tag: tags.definition(tags.function(tags.variableName)), color: isDark ? '#2dd4bf' : '#0d5d56', fontWeight: '600' },
   ]);
@@ -62,6 +63,7 @@ export function PythonCodeEditor({
   theme,
   ariaLabel,
   readOnly = false,
+  isBusy = false,
 }: PythonCodeEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -69,9 +71,11 @@ export function PythonCodeEditor({
   const readOnlyCompartment = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
   const onRunRef = useRef(onRunShortcut);
+  const isBusyRef = useRef(isBusy);
 
   onChangeRef.current = onChange;
   onRunRef.current = onRunShortcut;
+  isBusyRef.current = isBusy;
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -89,7 +93,9 @@ export function PythonCodeEditor({
           {
             key: 'Mod-Enter',
             run: () => {
-              onRunRef.current?.();
+              if (!isBusyRef.current) {
+                onRunRef.current?.();
+              }
               return true;
             },
           },
@@ -113,6 +119,8 @@ export function PythonCodeEditor({
       state,
       parent: hostRef.current,
     });
+    view.scrollDOM.setAttribute('tabindex', '0');
+    view.scrollDOM.setAttribute('aria-label', `${ariaLabel} scroll container`);
     viewRef.current = view;
 
     return () => {

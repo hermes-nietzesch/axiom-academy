@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from 'lucide-react';
 import { InlineCodeText } from '@/components/common/InlineCodeText';
 
@@ -196,6 +196,7 @@ export function VariableMemoryVisualizer({
   const [scenarioId, setScenarioId] = useState(defaultScenarioId);
   const [stepIdx, setStepIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const scenario = SCENARIOS.find((s) => s.id === scenarioId) ?? SCENARIOS[0];
   const step = scenario.steps[Math.min(stepIdx, scenario.steps.length - 1)];
@@ -220,22 +221,50 @@ export function VariableMemoryVisualizer({
     setPlaying(false);
   };
 
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') {
+      nextIdx = (idx + 1) % SCENARIOS.length;
+    } else if (e.key === 'ArrowLeft') {
+      nextIdx = (idx - 1 + SCENARIOS.length) % SCENARIOS.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = SCENARIOS.length - 1;
+    }
+    if (nextIdx !== null) {
+      e.preventDefault();
+      selectScenario(SCENARIOS[nextIdx].id);
+      tabRefs.current[nextIdx]?.focus();
+    }
+  };
+
   return (
     <div className="visual-frame" data-testid="variable-memory-visualizer">
       <div className="visual-toolbar">
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }} role="tablist" aria-label="Memory model scenarios">
-          {SCENARIOS.map((sc) => (
-            <button
-              key={sc.id}
-              type="button"
-              role="tab"
-              aria-selected={sc.id === scenario.id}
-              className={`btn btn-sm ${sc.id === scenario.id ? 'btn-primary' : ''}`}
-              onClick={() => selectScenario(sc.id)}
-            >
-              {sc.label}
-            </button>
-          ))}
+          {SCENARIOS.map((sc, idx) => {
+            const isSelected = sc.id === scenario.id;
+            return (
+              <button
+                key={sc.id}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
+                id={`memory-tab-${sc.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                aria-controls={`memory-tabpanel-${sc.id}`}
+                tabIndex={isSelected ? 0 : -1}
+                className={`btn btn-sm ${isSelected ? 'btn-primary' : ''}`}
+                onClick={() => selectScenario(sc.id)}
+                onKeyDown={(e) => handleTabKeyDown(e, idx)}
+              >
+                {sc.label}
+              </button>
+            );
+          })}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)' }}>
@@ -247,10 +276,11 @@ export function VariableMemoryVisualizer({
               setStepIdx((i) => Math.max(0, i - 1));
             }}
             disabled={stepIdx === 0}
-            aria-label="Previous memory step"
           >
             <ChevronLeft size={14} aria-hidden="true" />
-            <span>Prev</span>
+            <span>
+              Prev<span className="sr-only"> memory step</span>
+            </span>
           </button>
           <button
             type="button"
@@ -291,7 +321,12 @@ export function VariableMemoryVisualizer({
         </div>
       </div>
 
-      <div className="visual-body">
+      <div
+        className="visual-body"
+        role="tabpanel"
+        id={`memory-tabpanel-${scenario.id}`}
+        aria-labelledby={`memory-tab-${scenario.id}`}
+      >
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 'var(--space-2)', alignItems: 'center' }}>
           <p style={{ margin: 0, fontSize: '0.88rem' }}>
             <InlineCodeText text={scenario.description} />

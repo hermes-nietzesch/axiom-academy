@@ -1,69 +1,170 @@
-import { useState } from 'react';
-import { CheckCircle2, XCircle } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
 import type { MisconceptionCheck } from '@curriculum/schemas/lesson.schema';
+import { getResolvedQuizVariant } from '@curriculum/index';
 import { useProgress } from '@/features/progress/ProgressContext';
 
 export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) {
-  const { state, submitQuizAnswer } = useProgress();
+  const { state, submitQuizVariantAnswer } = useProgress();
   const [draftSelections, setDraftSelections] = useState<Record<string, string>>({});
+  const [activeVariants, setActiveVariants] = useState<Record<string, string>>({});
+  const optionRefs = useRef<Record<string, Array<HTMLButtonElement | null>>>({});
 
   const answeredCount = checks.filter((c) => Boolean(state.quizzes[c.id])).length;
-  const correctCount = checks.filter((c) => state.quizzes[c.id]?.correct).length;
+  const correctCount = checks.filter(
+    (c) => (state.quizzes[c.id]?.firstAttempt?.correct ?? state.quizzes[c.id]?.correct) === true,
+  ).length;
   const pct = checks.length > 0 ? Math.round((correctCount / checks.length) * 100) : 0;
 
   return (
     <section className="panel" aria-labelledby="quiz-heading">
-      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: 'var(--space-3)' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 'var(--space-2)',
+          marginBottom: 'var(--space-3)',
+        }}
+      >
         <div>
           <span className="badge badge-accent">Retrieval &amp; Misconception Check</span>
           <h2 id="quiz-heading" style={{ marginTop: '0.4rem', marginBottom: '0.2rem' }}>
             Concept Verification (5 Objectives)
           </h2>
           <p style={{ margin: 0, fontSize: '0.88rem' }}>
-            Formative baseline target: 80% (4/5), paired with independent lab execution.
+            Select an option, then commit your answer. Your first attempt locks baseline recognition
+            evidence; unseen parallel variants let you re-test understanding.
           </p>
         </div>
         <div className="badge" data-testid="quiz-score-badge">
           {answeredCount === checks.length
-            ? `Score: ${correctCount}/${checks.length} (${pct}%)`
-            : `${answeredCount}/${checks.length} answered`}
+            ? `First-Attempt Score: ${correctCount}/${checks.length} (${pct}%)`
+            : `${answeredCount}/${checks.length} committed`}
         </div>
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
         {checks.map((item, idx) => {
           const saved = state.quizzes[item.id];
-          const selected = saved?.selectedOptionId ?? draftSelections[item.id] ?? '';
+          const activeVariantId = activeVariants[item.id] ?? saved?.activeVariantId ?? 'v1';
+          const resolved = getResolvedQuizVariant(item, activeVariantId);
+
+          const committedAttempt =
+            saved?.variants?.[resolved.variantId] ??
+            (saved?.firstAttempt?.variantId === resolved.variantId
+              ? saved.firstAttempt
+              : !saved?.firstAttempt && resolved.variantId === 'v1' && saved
+                ? {
+                    selectedOptionId: saved.selectedOptionId,
+                    correct: saved.correct,
+                    timestamp: saved.timestamp,
+                    variantId: 'v1',
+                  }
+                : undefined);
+
+          const isCommitted = Boolean(committedAttempt);
+          const draftKey = `${item.id}:${resolved.variantId}`;
+          const selected = committedAttempt?.selectedOptionId ?? draftSelections[draftKey] ?? '';
+
+          const allVariantIds = ['v1', ...(item.variants?.map((v) => v.variantId) ?? [])];
+          const unseenVariantId = allVariantIds.find((vid) => {
+            if (vid === resolved.variantId) return false;
+            if (saved?.variants?.[vid]) return false;
+            if (saved?.firstAttempt?.variantId === vid) return false;
+            if (!saved?.firstAttempt && saved && vid === 'v1') return false;
+            return true;
+          });
+
+          const selectedIdx = resolved.options.findIndex((o) => o.id === selected);
+          const rovingIdx = selectedIdx >= 0 ? selectedIdx : 0;
+
+          const handleRadioKeyDown = (
+            e: React.KeyboardEvent<HTMLButtonElement>,
+            optIdx: number,
+          ) => {
+            if (isCommitted) return;
+            let nextIdx: number | null = null;
+            if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+              nextIdx = (optIdx + 1) % resolved.options.length;
+            } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+              nextIdx = (optIdx - 1 + resolved.options.length) % resolved.options.length;
+            }
+            if (nextIdx !== null) {
+              e.preventDefault();
+              const nextOpt = resolved.options[nextIdx];
+              setDraftSelections((prev) => ({ ...prev, [draftKey]: nextOpt.id }));
+              optionRefs.current[draftKey]?.[nextIdx]?.focus();
+            }
+          };
+
+          const handleCommitAnswer = () => {
+            if (isCommitted || !selected) return;
+            submitQuizVariantAnswer({
+              quizId: item.id,
+              objectiveId: item.objectiveId,
+              selectedOptionId: selected,
+              correct: selected === resolved.correctOptionId,
+              variantId: resolved.variantId,
+              contentVersion: resolved.contentVersion,
+            });
+          };
+
+          const handleSwitchVariant = (nextVariantId: string) => {
+            setActiveVariants((prev) => ({ ...prev, [item.id]: nextVariantId }));
+          };
 
           return (
             <article key={item.id} className="panel-recessed">
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-2)', marginBottom: '0.4rem' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 'var(--space-2)',
+                  marginBottom: '0.4rem',
+                }}
+              >
                 <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                  Check {idx + 1} · {item.objectiveId}
+                  Check {idx + 1} · {item.objectiveId} · Variant {resolved.variantId}
                 </span>
-                {saved && (
-                  <span className={`badge ${saved.correct ? 'badge-pass' : 'badge-fail'}`}>
-                    {saved.correct ? 'Correct' : 'Needs Review'}
-                  </span>
-                )}
+                <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                  {saved?.firstAttempt && resolved.variantId !== saved.firstAttempt.variantId && (
+                    <span className="badge">
+                      First attempt ({saved.firstAttempt.variantId}):{' '}
+                      {saved.firstAttempt.correct ? 'Correct' : 'Incorrect'} (locked)
+                    </span>
+                  )}
+                  {committedAttempt && (
+                    <span
+                      className={`badge ${committedAttempt.correct ? 'badge-pass' : 'badge-fail'}`}
+                    >
+                      {committedAttempt.correct ? 'Correct (Committed)' : 'Needs Review (Committed)'}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <p style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.6rem' }}>
-                {item.question}
+                {resolved.question}
               </p>
 
-              {item.codeSnippet && (
+              {resolved.codeSnippet && (
                 <pre style={{ marginBottom: 'var(--space-3)' }}>
-                  <code>{item.codeSnippet}</code>
+                  <code>{resolved.codeSnippet}</code>
                 </pre>
               )}
 
-              <div className="choice-list" role="radiogroup" aria-label={`Question ${idx + 1} options`}>
-                {item.options.map((opt) => {
+              <div
+                className="choice-list"
+                role="radiogroup"
+                aria-label={`Question ${idx + 1} (${resolved.variantId}) options`}
+              >
+                {resolved.options.map((opt, optIdx) => {
                   const isSelected = selected === opt.id;
-                  const isCorrect = opt.id === item.correctOptionId;
+                  const isCorrect = opt.id === resolved.correctOptionId;
                   let cls = 'choice-option';
-                  if (saved) {
+                  if (isCommitted) {
                     if (isCorrect) cls += ' correct';
                     else if (isSelected) cls += ' incorrect';
                   } else if (isSelected) {
@@ -73,18 +174,22 @@ export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) 
                   return (
                     <button
                       key={opt.id}
+                      ref={(el) => {
+                        if (!optionRefs.current[draftKey]) {
+                          optionRefs.current[draftKey] = [];
+                        }
+                        optionRefs.current[draftKey][optIdx] = el;
+                      }}
                       type="button"
                       role="radio"
                       aria-checked={isSelected}
+                      tabIndex={optIdx === rovingIdx ? 0 : -1}
+                      disabled={isCommitted}
                       className={cls}
+                      onKeyDown={(e) => handleRadioKeyDown(e, optIdx)}
                       onClick={() => {
-                        setDraftSelections((prev) => ({ ...prev, [item.id]: opt.id }));
-                        submitQuizAnswer({
-                          quizId: item.id,
-                          objectiveId: item.objectiveId,
-                          selectedOptionId: opt.id,
-                          correct: opt.id === item.correctOptionId,
-                        });
+                        if (isCommitted) return;
+                        setDraftSelections((prev) => ({ ...prev, [draftKey]: opt.id }));
                       }}
                     >
                       <span className="mono" style={{ fontWeight: 600 }}>
@@ -96,21 +201,61 @@ export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) 
                 })}
               </div>
 
-              {saved && (
+              {!isCommitted ? (
                 <div
-                  className={`callout ${saved.correct ? 'callout-note' : 'callout-caution'}`}
-                  style={{ marginTop: 'var(--space-3)' }}
-                  aria-live="polite"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 'var(--space-2)',
+                    marginTop: 'var(--space-3)',
+                  }}
                 >
-                  <div className="callout-title" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                    {saved.correct ? (
-                      <CheckCircle2 size={14} color="var(--pass)" aria-hidden="true" />
-                    ) : (
-                      <XCircle size={14} color="var(--amber)" aria-hidden="true" />
-                    )}
-                    <span>Explanation</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={!selected}
+                    onClick={handleCommitAnswer}
+                  >
+                    Commit Answer
+                  </button>
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                    {selected
+                      ? `Option ${selected.toUpperCase()} selected — commit to lock and reveal explanation.`
+                      : 'Select an option above (Arrow keys or click).'}
+                  </span>
+                </div>
+              ) : (
+                <div style={{ marginTop: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                  <div
+                    className={`callout ${committedAttempt?.correct ? 'callout-note' : 'callout-caution'}`}
+                    aria-live="polite"
+                  >
+                    <div
+                      className="callout-title"
+                      style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                    >
+                      {committedAttempt?.correct ? (
+                        <CheckCircle2 size={14} color="var(--pass)" aria-hidden="true" />
+                      ) : (
+                        <XCircle size={14} color="var(--amber)" aria-hidden="true" />
+                      )}
+                      <span>Explanation (Attempt Locked)</span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.85rem' }}>{resolved.explanation}</p>
                   </div>
-                  <p style={{ margin: 0, fontSize: '0.85rem' }}>{item.explanation}</p>
+
+                  {unseenVariantId && (
+                    <div>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => handleSwitchVariant(unseenVariantId)}
+                      >
+                        <RefreshCw size={13} aria-hidden="true" />
+                        <span>Try Fresh Equivalent Variant</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </article>

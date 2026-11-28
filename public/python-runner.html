@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline' blob: 'wasm-unsafe-eval'; worker-src blob:; connect-src 'none';"
+    />
+    <title>AXIOM Python Sandbox</title>
+  </head>
+  <body>
+    <script>
+      (function () {
+        'use strict';
+
+        var CHANNEL = 'axiom-python-runner';
+        var MAX_CODE_CHARS = 200000;
+        var MAX_TEST_CASES = 100;
+        var MAX_MESSAGE_CHARS = 512 * 1024;
+        var VALID_STATES = {
+          idle: true,
+          loading: true,
+          ready: true,
+          running: true,
+          error: true,
+        };
+
+        var boundSessionToken = null;
+        var worker = null;
+        var workerBlobUrl = null;
+
+        var WORKER_SOURCE = `
+'use strict';
+
+const MAX_OUTPUT_CHARS_CAP = 65536;
+const VIRTUAL_INDEX_URL = 'https://axiom-pyodide.local/';
+
+let pyodideBundle = null;
+let pyodideReadyPromise = null;
+
+function post(msg) {
+  self.postMessage(msg);
+}
+
+function clampOutputChars(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 16384;
+  return Math.max(256, Math.min(MAX_OUTPUT_CHARS_CAP, Math.floor(value)));
+}
+
+function hardenWorkerGlobals() {
+  const blockedNames = [
+    'fetch',
+    'XMLHttpRequest',
+    'WebSocket',
+    'EventSource',
+    'importScripts',
+    'indexedDB',
+    'caches',
+  ];
+  for (const name of blockedNames) {
+    try {
+      Object.defineProperty(globalThis, name, {
+        value: undefined,
+        writable: false,
+        configurable: false,
+      });
+    } catch {
+      try {
+        delete globalThis[name];
+      } catch {
+        // Ignore non-configurable properties
+      }
+    }
+  }
+  try {
+    if (globalThis.navigator) {
+      Object.defineProperty(globalThis.navigator, 'sendBeacon', {
+        value: undefined,
+        writable: false,
+        configurable: false,
+      });
+    }
+  } catch {
+    // Ignore non-configurable navigator property
+  }
+}
+
+const PYTHON_EXECUTOR_HELPER = \`
+import io as _io
+import json as _json
+import sys as _sys
+import traceback as _traceback
+
+def _make_axiom_helpers(
+    _io_mod,
+    _sys_mod,
+    _traceback_mod,
+    _json_dumps,
+    _compile_fn,
+    _exec_fn,
+    _bool_fn,
+    _str_fn,
+    _int_fn,
+    _type_fn,
+    _len_fn,
+    _SyntaxError,
+    _AssertionError,
+    _BaseException,
+):
+    class _AxiomCappedStream(_io_mod.TextIOBase):
+        def __init__(self, limit):
+            self.limit = limit
+            self.chunks = []
+            self.length = 0
+            self.truncated = False
+
+        def write(self, s):
+            if not s:
+                return 0
+            if self.length >= self.limit:
+                self.truncated = True
+                return _len_fn(s)
+            remaining = self.limit - self.length
+            if _len_fn(s) > remaining:
+                self.chunks.append(s[:remaining])
+                self.length += remaining
+                self.truncated = True
+            else:
+                self.chunks.append(s)
+                self.length += _len_fn(s)
+            return _len_fn(s)
+
+        def flush(self):
+            pass
+
+        def getvalue(self):
+            return "".join(self.chunks)
+
+    class _AxiomDiscardStream(_io_mod.TextIOBase):
+        def write(self, s):
+            return _len_fn(s) if s else 0
+
+        def flush(self):
+            pass
+
+    def _disabled_input(*_args, **_kwargs):
+        raise RuntimeError("Interactive input() is disabled in the AXIOM browser runner.")
+
+    def _run_user(code, max_chars, ns):
+        limit = _int_fn(max_chars)
+        stdout_cap = _AxiomCappedStream(limit)
+        stderr_cap = _AxiomCappedStream(limit)
+        orig_stdout, orig_stderr = _sys_mod.stdout, _sys_mod.stderr
+        _sys_mod.stdout = stdout_cap
+        _sys_mod.stderr = stderr_cap
+        ns["input"] = _disabled_input
+
+        status = "ok"
+        error_message = ""
+        try:
+            compiled = _compile_fn(code, "<learner_code>", "exec")
+            _exec_fn(compiled, ns, ns)
+        except _SyntaxError as exc:
+            status = "syntax_error"
+            error_message = f"{_type_fn(exc).__name__}: {exc}"
+            _traceback_mod.print_exception(_type_fn(exc), exc, exc.__traceback__, file=stderr_cap)
+        except _BaseException as exc:
+            status = "runtime_error"
+            error_message = f"{_type_fn(exc).__name__}: {exc}"
+            _traceback_mod.print_exception(_type_fn(exc), exc, exc.__traceback__, file=stderr_cap)
+        finally:
+            _sys_mod.stdout = orig_stdout
+            _sys_mod.stderr = orig_stderr
+
+        return _json_dumps({
+            "status": status,
+            "stdout": stdout_cap.getvalue(),
+            "stderr": stderr_cap.getvalue(),
+            "truncated": _bool_fn(stdout_cap.truncated or stderr_cap.truncated),
+            "errorMessage": error_message,
+        })
+
+    def _run_case(user_code, test_code, test_id, max_chars, capture_output, ns):
+        limit = _int_fn(max_chars)
+        capture = _bool_fn(capture_output)
+        stdout_cap = _AxiomCappedStream(limit) if capture else _AxiomDiscardStream()
+        stderr_cap = _AxiomCappedStream(limit) if capture else _AxiomDiscardStream()
+        orig_stdout, orig_stderr = _sys_mod.stdout, _sys_mod.stderr
+        _sys_mod.stdout = stdout_cap
+        _sys_mod.stderr = stderr_cap
+        ns["input"] = _disabled_input
+
+        user_status = "ok"
+        user_error = ""
+        passed = False
+        case_message = ""
+
+        try:
+            compiled_user = _compile_fn(user_code, "<learner_code>", "exec")
+            _exec_fn(compiled_user, ns, ns)
+        except _SyntaxError as exc:
+            user_status = "syntax_error"
+            user_error = f"{_type_fn(exc).__name__}: {exc}"
+            if capture:
+                _traceback_mod.print_exception(_type_fn(exc), exc, exc.__traceback__, file=stderr_cap)
+        except _BaseException as exc:
+            user_status = "runtime_error"
+            user_error = f"{_type_fn(exc).__name__}: {exc}"
+            if capture:
+                _traceback_mod.print_exception(_type_fn(exc), exc, exc.__traceback__, file=stderr_cap)
+        else:
+            try:
+                compiled_test = _compile_fn(test_code, f"<test:{test_id}>", "exec")
+                _exec_fn(compiled_test, ns, ns)
+                passed = True
+                case_message = "Passed"
+            except _AssertionError as exc:
+                passed = False
+                case_message = _str_fn(exc) or "Assertion failed"
+            except _BaseException as exc:
+                passed = False
+                case_message = f"{_type_fn(exc).__name__}: {exc}"
+        finally:
+            _sys_mod.stdout = orig_stdout
+            _sys_mod.stderr = orig_stderr
+
+        return _json_dumps({
+            "userStatus": user_status,
+            "userError": user_error,
+            "stdout": stdout_cap.getvalue() if capture else "",
+            "stderr": stderr_cap.getvalue() if capture else "",
+            "truncated": _bool_fn(stdout_cap.truncated or stderr_cap.truncated) if capture else False,
+            "id": _str_fn(test_id),
+            "passed": passed,
+            "message": case_message,
+        })
+
+    return _run_user, _run_case
+
+_axiom_run_user, _axiom_run_case = _make_axiom_helpers(
+    _io,
+    _sys,
+    _traceback,
+    _json.dumps,
+    compile,
+    exec,
+    bool,
+    str,
+    int,
+    type,
+    len,
+    SyntaxError,
+    AssertionError,
+    BaseException,
+)
+del _make_axiom_helpers
+\`.trim();
+
+async function ensurePyodide() {
+  if (pyodideReadyPromise) return pyodideReadyPromise;
+  if (!pyodideBundle) {
+    throw new Error('Pyodide asset bundle not initialized.');
+  }
+
+  post({
+    type: 'status',
+    state: 'loading',
+    detail: 'Loading Python 3 WebAssembly runtime (v0.29.5)...',
+  });
+
+  pyodideReadyPromise = (async () => {
+    const asmBlobUrl = URL.createObjectURL(
+      new Blob([pyodideBundle.asmJs], { type: 'text/javascript' }),
+    );
+    const mjsBlobUrl = URL.createObjectURL(
+      new Blob([pyodideBundle.mjs], { type: 'text/javascript' }),
+    );
+
+    const wasmBytes = new Uint8Array(pyodideBundle.asmWasm);
+    const stdlibBytes = new Uint8Array(pyodideBundle.stdlib);
+    const lockFileContents = JSON.parse(new TextDecoder().decode(pyodideBundle.lockJson));
+    pyodideBundle = null;
+
+    globalThis.fetch = async (input) => {
+      const url =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input && typeof input.url === 'string'
+              ? input.url
+              : '';
+      if (url.endsWith('pyodide.asm.wasm')) {
+        return new Response(wasmBytes, {
+          status: 200,
+          headers: { 'Content-Type': 'application/wasm' },
+        });
+      }
+      if (url.endsWith('python_stdlib.zip')) {
+        return new Response(stdlibBytes, {
+          status: 200,
+          headers: { 'Content-Type': 'application/zip' },
+        });
+      }
+      throw new Error('Network fetch blocked in AXIOM Python sandbox.');
+    };
+
+    try {
+      importScripts(asmBlobUrl);
+      const mod = await import(mjsBlobUrl);
+      const pyodide = await mod.loadPyodide({
+        indexURL: VIRTUAL_INDEX_URL,
+        stdLibURL: VIRTUAL_INDEX_URL + 'python_stdlib.zip',
+        lockFileContents,
+      });
+
+      hardenWorkerGlobals();
+
+      const helperNs = pyodide.toPy({});
+      await pyodide.runPythonAsync(PYTHON_EXECUTOR_HELPER, { globals: helperNs });
+      const runUserFn = helperNs.get('_axiom_run_user');
+      const runCaseFn = helperNs.get('_axiom_run_case');
+      helperNs.destroy();
+
+      post({
+        type: 'status',
+        state: 'ready',
+        detail: 'Python 3 runtime ready',
+      });
+
+      return { pyodide, runUserFn, runCaseFn };
+    } finally {
+      URL.revokeObjectURL(asmBlobUrl);
+      URL.revokeObjectURL(mjsBlobUrl);
+    }
+  })().catch((err) => {
+    pyodideReadyPromise = null;
+    throw err;
+  });
+
+  return pyodideReadyPromise;
+}
+
+self.onmessage = async (event) => {
+  const data = event.data;
+  if (!data || typeof data !== 'object') return;
+
+  if (data.type === 'bootstrap') {
+    if (!pyodideBundle && data.assets) {
+      pyodideBundle = data.assets;
+    }
+    return;
+  }
+
+  const requestId = data.requestId;
+  const startedAt = performance.now();
+
+  try {
+    const runtime = await ensurePyodide();
+
+    if (data.type === 'init') {
+      post({
+        type: 'result',
+        requestId,
+        payloadJson: JSON.stringify({ status: 'ok' }),
+        durationMs: Math.round(performance.now() - startedAt),
+      });
+      return;
+    }
+
+    if (data.type === 'run') {
+      const maxOutputChars = clampOutputChars(data.maxOutputChars);
+      post({ type: 'status', state: 'running', detail: 'Executing Python 3...' });
+      const execStart = performance.now();
+
+      const ns = runtime.pyodide.toPy({ __name__: '__main__' });
+      let rawJson = '';
+      try {
+        const res = runtime.runUserFn(data.code || '', maxOutputChars, ns);
+        rawJson = typeof res === 'string' ? res : String(res);
+      } finally {
+        ns.destroy();
+      }
+
+      const durationMs = Math.round(performance.now() - execStart);
+      post({ type: 'status', state: 'ready', detail: 'Execution finished' });
+      post({
+        type: 'result',
+        requestId,
+        payloadJson: rawJson,
+        durationMs,
+      });
+      return;
+    }
+
+    if (data.type === 'grade') {
+      const tests = Array.isArray(data.tests) ? data.tests : [];
+      if (tests.length === 0) {
+        throw new Error('Missing canonical test specifications for grading.');
+      }
+      const maxOutputChars = clampOutputChars(data.maxOutputChars);
+      post({ type: 'status', state: 'running', detail: 'Executing deterministic lab tests...' });
+      const execStart = performance.now();
+
+      let overallStatus = 'ok';
+      let overallStdout = '';
+      let overallStderr = '';
+      let overallTruncated = false;
+      let overallError = '';
+      const cases = [];
+
+      for (let i = 0; i < tests.length; i += 1) {
+        const test = tests[i];
+        const caseNs = runtime.pyodide.toPy({ __name__: '__main__' });
+        let parsedCase = null;
+        try {
+          const rawCase = runtime.runCaseFn(
+            data.code || '',
+            test.code,
+            test.id,
+            maxOutputChars,
+            i === 0,
+            caseNs,
+          );
+          parsedCase = JSON.parse(typeof rawCase === 'string' ? rawCase : String(rawCase));
+        } finally {
+          caseNs.destroy();
+        }
+
+        if (i === 0) {
+          overallStdout = parsedCase.stdout || '';
+          overallStderr = parsedCase.stderr || '';
+          overallTruncated = Boolean(parsedCase.truncated);
+          if (parsedCase.userStatus !== 'ok') {
+            overallStatus = parsedCase.userStatus;
+            overallError = parsedCase.userError || 'Execution failed';
+            for (let j = 0; j < tests.length; j += 1) {
+              cases.push({
+                id: tests[j].id,
+                passed: false,
+                message: 'Skipped due to ' + overallStatus + ': ' + overallError,
+              });
+            }
+            break;
+          }
+        }
+
+        if (parsedCase.userStatus !== 'ok') {
+          cases.push({
+            id: test.id,
+            passed: false,
+            message: parsedCase.userError || 'Execution failed',
+          });
+        } else {
+          cases.push({
+            id: parsedCase.id,
+            passed: Boolean(parsedCase.passed),
+            message: typeof parsedCase.message === 'string' ? parsedCase.message : '',
+          });
+        }
+      }
+
+      const durationMs = Math.round(performance.now() - execStart);
+      post({ type: 'status', state: 'ready', detail: 'Grading finished' });
+      post({
+        type: 'result',
+        requestId,
+        payloadJson: JSON.stringify({
+          status: overallStatus,
+          stdout: overallStdout,
+          stderr: overallStderr,
+          truncated: overallTruncated,
+          errorMessage: overallError,
+          cases,
+        }),
+        durationMs,
+      });
+      return;
+    }
+
+    throw new Error('Unsupported worker request type.');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    post({ type: 'status', state: 'error', detail: message });
+    post({
+      type: 'error',
+      requestId,
+      message,
+      durationMs: Math.round(performance.now() - startedAt),
+    });
+  }
+};
+`;
+
+        function postToParent(payload) {
+          window.parent.postMessage(
+            Object.assign(
+              {
+                channel: CHANNEL,
+                sessionToken: boundSessionToken,
+              },
+              payload,
+            ),
+            '*',
+          );
+        }
+
+        function startWorker(assets) {
+          if (worker) return;
+          var blob = new Blob([WORKER_SOURCE], { type: 'text/javascript' });
+          workerBlobUrl = URL.createObjectURL(blob);
+          worker = new Worker(workerBlobUrl);
+
+          worker.onmessage = function (event) {
+            if (workerBlobUrl) {
+              URL.revokeObjectURL(workerBlobUrl);
+              workerBlobUrl = null;
+            }
+            var msg = event.data;
+            if (!msg || typeof msg !== 'object') return;
+            if (msg.type === 'status') {
+              if (!VALID_STATES[msg.state]) return;
+              postToParent({
+                type: 'status',
+                state: msg.state,
+                detail: typeof msg.detail === 'string' ? msg.detail.slice(0, 512) : undefined,
+              });
+              return;
+            }
+            if (msg.type === 'result') {
+              if (typeof msg.requestId !== 'string' || typeof msg.payloadJson !== 'string') return;
+              if (msg.payloadJson.length > MAX_MESSAGE_CHARS) {
+                postToParent({
+                  type: 'error',
+                  requestId: msg.requestId,
+                  message: 'Execution output exceeded transport frame limit.',
+                  durationMs: typeof msg.durationMs === 'number' ? msg.durationMs : 0,
+                });
+                return;
+              }
+              postToParent({
+                type: 'result',
+                requestId: msg.requestId,
+                payloadJson: msg.payloadJson,
+                durationMs: typeof msg.durationMs === 'number' ? msg.durationMs : 0,
+              });
+              return;
+            }
+            if (msg.type === 'error') {
+              if (typeof msg.requestId !== 'string') return;
+              postToParent({
+                type: 'error',
+                requestId: msg.requestId,
+                message: typeof msg.message === 'string' ? msg.message.slice(0, 4096) : 'Python worker error.',
+                durationMs: typeof msg.durationMs === 'number' ? msg.durationMs : 0,
+              });
+            }
+          };
+
+          worker.onerror = function (err) {
+            if (workerBlobUrl) {
+              URL.revokeObjectURL(workerBlobUrl);
+              workerBlobUrl = null;
+            }
+            postToParent({
+              type: 'worker_crash',
+              message: (err && err.message) || 'Python worker crashed unexpectedly.',
+            });
+          };
+
+          worker.postMessage(
+            { type: 'bootstrap', assets: assets },
+            [
+              assets.mjs,
+              assets.asmJs,
+              assets.asmWasm,
+              assets.stdlib,
+              assets.lockJson,
+            ],
+          );
+        }
+
+        function isValidAssetBundle(assets) {
+          return (
+            assets &&
+            assets.mjs instanceof ArrayBuffer &&
+            assets.asmJs instanceof ArrayBuffer &&
+            assets.asmWasm instanceof ArrayBuffer &&
+            assets.stdlib instanceof ArrayBuffer &&
+            assets.lockJson instanceof ArrayBuffer
+          );
+        }
+
+        window.addEventListener('message', function (event) {
+          if (event.source !== window.parent) return;
+          var data = event.data;
+          if (!data || typeof data !== 'object' || data.channel !== CHANNEL) return;
+
+          if (data.type === 'bootstrap') {
+            if (boundSessionToken !== null) return;
+            if (typeof data.sessionToken !== 'string' || data.sessionToken.length < 16) return;
+            if (!isValidAssetBundle(data.assets)) return;
+            boundSessionToken = data.sessionToken;
+            startWorker(data.assets);
+            return;
+          }
+
+          if (boundSessionToken === null || data.sessionToken !== boundSessionToken) {
+            return;
+          }
+          if (!worker) return;
+          if (typeof data.requestId !== 'string' || !data.requestId) return;
+
+          if (data.type === 'init') {
+            worker.postMessage({ type: 'init', requestId: data.requestId });
+            return;
+          }
+
+          if (data.type === 'run') {
+            if (typeof data.code !== 'string' || data.code.length > MAX_CODE_CHARS) {
+              postToParent({
+                type: 'error',
+                requestId: data.requestId,
+                message: 'Code payload exceeds runner bounds.',
+                durationMs: 0,
+              });
+              return;
+            }
+            worker.postMessage({
+              type: 'run',
+              requestId: data.requestId,
+              code: data.code,
+              maxOutputChars: data.maxOutputChars,
+            });
+            return;
+          }
+
+          if (data.type === 'grade') {
+            if (
+              typeof data.code !== 'string' ||
+              data.code.length > MAX_CODE_CHARS ||
+              !Array.isArray(data.tests) ||
+              data.tests.length === 0 ||
+              data.tests.length > MAX_TEST_CASES
+            ) {
+              postToParent({
+                type: 'error',
+                requestId: data.requestId,
+                message: 'Invalid grading payload bounds.',
+                durationMs: 0,
+              });
+              return;
+            }
+            var sanitizedTests = [];
+            for (var i = 0; i < data.tests.length; i += 1) {
+              var t = data.tests[i];
+              if (
+                !t ||
+                typeof t.id !== 'string' ||
+                !t.id ||
+                typeof t.code !== 'string' ||
+                t.code.length > MAX_CODE_CHARS
+              ) {
+                postToParent({
+                  type: 'error',
+                  requestId: data.requestId,
+                  message: 'Invalid test case specification.',
+                  durationMs: 0,
+                });
+                return;
+              }
+              sanitizedTests.push({ id: t.id, code: t.code });
+            }
+            worker.postMessage({
+              type: 'grade',
+              requestId: data.requestId,
+              code: data.code,
+              tests: sanitizedTests,
+              maxOutputChars: data.maxOutputChars,
+            });
+          }
+        });
+
+        window.parent.postMessage({ channel: CHANNEL, type: 'iframe_ready' }, '*');
+      })();
+    </script>
+  </body>
+</html>

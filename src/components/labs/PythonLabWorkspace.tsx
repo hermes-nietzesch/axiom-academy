@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -7,13 +7,17 @@ import {
   HelpCircle,
   Maximize2,
   Play,
+  RefreshCw,
   RotateCcw,
+  ShieldCheck,
   Square,
   Terminal,
   XCircle,
 } from 'lucide-react';
 import type { LabDefinition } from '@curriculum/schemas/lesson.schema';
+import { getResolvedLabVariant } from '@curriculum/index';
 import { useProgress } from '@/features/progress/ProgressContext';
+import type { RuntimeEvent } from '@/features/progress/types';
 import { sharedPythonRuntime } from '@/features/python/pythonRuntime';
 import type {
   PythonExecutionResult,
@@ -25,13 +29,17 @@ import { PythonCodeEditor } from './PythonCodeEditor';
 
 interface PythonLabWorkspaceProps {
   lab: LabDefinition;
+  mode?: 'diagnostic' | 'practice' | 'assessment';
   showPopoutLink?: boolean;
   splitLayout?: boolean;
   onGradeComplete?: (result: PythonGradeResult) => void;
 }
 
+const RUNTIME_ONLY_STATUSES = new Set(['stopped', 'timeout', 'worker_error']);
+
 export function PythonLabWorkspace({
   lab,
+  mode,
   showPopoutLink = true,
   splitLayout = false,
   onGradeComplete,
@@ -39,13 +47,37 @@ export function PythonLabWorkspace({
   const {
     state,
     saveLabCode,
-    recordHintUsed,
-    recordSolutionRevealed,
+    recordAssistanceEvent,
+    recordRuntimeEvent,
+    switchLabVariant,
     recordLabGrade,
   } = useProgress();
 
   const savedLab = state.labs[lab.id];
-  const [code, setCode] = useState<string>(savedLab?.latestCode ?? lab.starterCode);
+  const activeVariantId = savedLab?.activeVariantId ?? 'v1';
+  const resolvedLab = getResolvedLabVariant(lab, activeVariantId);
+
+  const variantExposure = savedLab?.exposedVariants?.[activeVariantId];
+  const isVariantAssisted = Boolean(
+    variantExposure?.assisted ||
+      (activeVariantId === 'v1' &&
+        ((savedLab?.hintsRevealed ?? 0) > 0 || savedLab?.solutionRevealed)),
+  );
+
+  const isDiagnostic = mode === 'diagnostic';
+  const [selectedMode, setSelectedMode] = useState<'practice' | 'assessment'>(() =>
+    mode === 'practice' ? 'practice' : 'assessment',
+  );
+
+  const effectiveMode: 'diagnostic' | 'practice' | 'assessment' = isDiagnostic
+    ? 'diagnostic'
+    : isVariantAssisted
+      ? 'practice'
+      : selectedMode;
+
+  const [code, setCode] = useState<string>(
+    savedLab?.currentCode ?? savedLab?.latestCode ?? resolvedLab.starterCode,
+  );
   const [runtimeState, setRuntimeState] = useState<PythonRuntimeState>(
     () => sharedPythonRuntime.getState().state,
   );
@@ -56,14 +88,24 @@ export function PythonLabWorkspace({
   const [runResult, setRunResult] = useState<PythonExecutionResult | null>(null);
   const [gradeResult, setGradeResult] = useState<PythonGradeResult | null>(null);
   const [confirmReveal, setConfirmReveal] = useState(false);
+  const [pitfallOpen, setPitfallOpen] = useState(false);
   const [splitPercent, setSplitPercent] = useState(52);
 
+  const runTokenRef = useRef(0);
+  const isBusyRef = useRef(false);
+
   useEffect(() => {
-    setCode(state.labs[lab.id]?.latestCode ?? lab.starterCode);
+    const latestSaved = state.labs[lab.id];
+    const nextResolved = getResolvedLabVariant(lab, latestSaved?.activeVariantId ?? 'v1');
+    runTokenRef.current += 1;
+    isBusyRef.current = false;
+    setIsBusy(false);
+    setCode(latestSaved?.currentCode ?? latestSaved?.latestCode ?? nextResolved.starterCode);
     setRunResult(null);
     setGradeResult(null);
     setConfirmReveal(false);
-  }, [lab.id]);
+    setPitfallOpen(false);
+  }, [lab.id, activeVariantId]);
 
   useEffect(() => {
     return sharedPythonRuntime.subscribe((nextState, detail) => {
@@ -72,15 +114,67 @@ export function PythonLabWorkspace({
     });
   }, []);
 
-  const hintsRevealed = savedLab?.hintsRevealed ?? 0;
-  const solutionRevealed = savedLab?.solutionRevealed ?? false;
+  const hintsRevealed =
+    variantExposure?.hintsRevealed ?? (activeVariantId === 'v1' ? savedLab?.hintsRevealed ?? 0 : 0);
+  const solutionRevealed =
+    variantExposure?.solutionRevealed ??
+    (activeVariantId === 'v1' ? savedLab?.solutionRevealed ?? false : false);
+
+  const allVariantIds = ['v1', ...(lab.variants?.map((v) => v.variantId) ?? [])];
+  const unseenVariantId = allVariantIds.find((vid) => {
+    if (vid === activeVariantId) return false;
+    const exp = savedLab?.exposedVariants?.[vid];
+    if (exp?.assisted) return false;
+    if (vid === 'v1' && ((savedLab?.hintsRevealed ?? 0) > 0 || savedLab?.solutionRevealed)) {
+      return false;
+    }
+    const alreadyAttempted = savedLab?.attempts.some((a) => (a.variantId ?? 'v1') === vid);
+    return !alreadyAttempted;
+  });
 
   const handleCodeChange = (next: string) => {
     setCode(next);
     saveLabCode(lab.id, next);
   };
 
+  const handleSelectMode = (nextMode: 'practice' | 'assessment') => {
+    if (isDiagnostic) return;
+    if (nextMode === 'assessment') {
+      if (isVariantAssisted) return;
+      setSelectedMode('assessment');
+      return;
+    }
+    if (effectiveMode === 'assessment') {
+      recordAssistanceEvent({
+        labId: lab.id,
+        event: 'left_assessment',
+        variantId: activeVariantId,
+        starterCode: code,
+      });
+    }
+    setSelectedMode('practice');
+  };
+
+  const handleSwitchFreshVariant = () => {
+    if (!unseenVariantId) return;
+    const nextResolved = getResolvedLabVariant(lab, unseenVariantId);
+    switchLabVariant({
+      labId: lab.id,
+      variantId: unseenVariantId,
+      starterCode: nextResolved.starterCode,
+    });
+    setSelectedMode('assessment');
+    setCode(nextResolved.starterCode);
+    setRunResult(null);
+    setGradeResult(null);
+    setConfirmReveal(false);
+    setPitfallOpen(false);
+  };
+
   const handleRunCode = async () => {
+    if (isBusyRef.current) return;
+    const token = ++runTokenRef.current;
+    isBusyRef.current = true;
     setIsBusy(true);
     setGradeResult(null);
     try {
@@ -88,57 +182,118 @@ export function PythonLabWorkspace({
         timeoutMs: lab.resourceLimits.timeoutMs,
         maxOutputChars: lab.resourceLimits.maxOutputChars,
       });
+      if (runTokenRef.current !== token) return;
       setRunResult(res);
     } finally {
-      setIsBusy(false);
+      if (runTokenRef.current === token) {
+        isBusyRef.current = false;
+        setIsBusy(false);
+      }
     }
   };
 
   const handleRunTests = async () => {
+    if (isBusyRef.current) return;
+    const token = ++runTokenRef.current;
+    isBusyRef.current = true;
     setIsBusy(true);
     setRunResult(null);
     try {
       const res = await sharedPythonRuntime.gradeLab(code, {
-        tests: lab.tests,
+        tests: resolvedLab.tests,
         timeoutMs: lab.resourceLimits.timeoutMs,
         maxOutputChars: lab.resourceLimits.maxOutputChars,
       });
+      if (runTokenRef.current !== token) return;
+
+      if (RUNTIME_ONLY_STATUSES.has(res.status)) {
+        recordRuntimeEvent({
+          kind: res.status as RuntimeEvent['kind'],
+          itemId: lab.id,
+          timestamp: new Date().toISOString(),
+          detail:
+            res.errorMessage ?? res.stderr ?? `Execution ended with status ${res.status}`,
+        });
+        setGradeResult(null);
+        setRunResult(res);
+        return;
+      }
+
+      if (!res.allPassed && effectiveMode !== 'assessment') {
+        recordAssistanceEvent({
+          labId: lab.id,
+          event: 'hint_on_fail',
+          variantId: activeVariantId,
+          starterCode: code,
+        });
+      }
+
       setGradeResult(res);
       recordLabGrade({
         labId: lab.id,
         code,
         objectiveIds: lab.objectiveIds,
         result: res,
+        mode: effectiveMode,
+        variantId: activeVariantId,
       });
       onGradeComplete?.(res);
     } finally {
-      setIsBusy(false);
+      if (runTokenRef.current === token) {
+        isBusyRef.current = false;
+        setIsBusy(false);
+      }
     }
   };
 
   const handleStop = () => {
     sharedPythonRuntime.stop();
+    isBusyRef.current = false;
     setIsBusy(false);
   };
 
   const handleResetStarter = () => {
-    setCode(lab.starterCode);
-    saveLabCode(lab.id, lab.starterCode);
+    setCode(resolvedLab.starterCode);
+    saveLabCode(lab.id, resolvedLab.starterCode);
     setRunResult(null);
     setGradeResult(null);
   };
 
   const handleRevealNextHint = () => {
     const nextCount = Math.min(hintsRevealed + 1, lab.hintLadder.length);
-    recordHintUsed(lab.id, code, nextCount);
+    recordAssistanceEvent({
+      labId: lab.id,
+      event: 'hint',
+      variantId: activeVariantId,
+      starterCode: code,
+      totalHintsRevealed: nextCount,
+    });
   };
 
   const handleConfirmRevealSolution = () => {
-    recordSolutionRevealed(lab.id, code);
+    recordAssistanceEvent({
+      labId: lab.id,
+      event: 'solution_reveal',
+      variantId: activeVariantId,
+      starterCode: code,
+    });
     setConfirmReveal(false);
   };
 
+  const handleTogglePitfalls = (open: boolean) => {
+    setPitfallOpen(open);
+    if (open && effectiveMode !== 'assessment') {
+      recordAssistanceEvent({
+        labId: lab.id,
+        event: 'pitfall',
+        variantId: activeVariantId,
+        starterCode: code,
+      });
+    }
+  };
+
   const activeResult = gradeResult ?? runResult;
+  const isAssessmentMode = effectiveMode === 'assessment';
 
   const editorPane = (
     <div style={{ minWidth: 0 }}>
@@ -161,7 +316,7 @@ export function PythonLabWorkspace({
             disabled={isBusy}
           >
             <CheckCircle2 size={14} aria-hidden="true" />
-            <span>Run Tests ({lab.tests.length})</span>
+            <span>Run Tests ({resolvedLab.tests.length})</span>
           </button>
 
           <button
@@ -210,7 +365,8 @@ export function PythonLabWorkspace({
         onChange={handleCodeChange}
         onRunShortcut={handleRunTests}
         theme={state.preferences.theme}
-        ariaLabel={`${lab.title} Python code editor`}
+        ariaLabel={`${resolvedLab.title} Python code editor`}
+        isBusy={isBusy}
       />
     </div>
   );
@@ -237,7 +393,16 @@ export function PythonLabWorkspace({
             flexWrap: 'wrap',
           }}
         >
-          <span className="mono" style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+          <span
+            className="mono"
+            style={{
+              fontSize: '0.78rem',
+              color: 'var(--text-muted)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+            }}
+          >
             <Terminal size={13} aria-hidden="true" />
             Console Output
           </span>
@@ -252,7 +417,8 @@ export function PythonLabWorkspace({
           {!activeResult ? (
             <span style={{ color: 'var(--text-muted)' }}>
               {runtimeDetail}. Click <strong>Run</strong> to execute your script or{' '}
-              <strong>Run Tests</strong> to verify all {lab.tests.length} deterministic checks.
+              <strong>Run Tests</strong> to verify all {resolvedLab.tests.length} deterministic
+              checks.
             </span>
           ) : (
             <>
@@ -264,7 +430,12 @@ export function PythonLabWorkspace({
                 )
               )}
               {activeResult.stderr && (
-                <div style={{ color: 'var(--fail)', marginTop: activeResult.stdout ? '0.5rem' : 0 }}>
+                <div
+                  style={{
+                    color: 'var(--fail)',
+                    marginTop: activeResult.stdout ? '0.5rem' : 0,
+                  }}
+                >
                   {activeResult.stderr}
                 </div>
               )}
@@ -291,28 +462,48 @@ export function PythonLabWorkspace({
           }}
         >
           <h4 style={{ margin: 0, fontSize: '0.92rem' }}>
-            Deterministic Test Suite ({lab.tests.length} cases)
+            Deterministic Test Suite ({resolvedLab.tests.length} cases · Variant{' '}
+            {resolvedLab.variantId})
           </h4>
           {gradeResult && (
             <span className={`badge ${gradeResult.allPassed ? 'badge-pass' : 'badge-fail'}`}>
               {gradeResult.passedCount}/{gradeResult.totalCount} Passed
               {gradeResult.allPassed &&
-                (hintsRevealed > 0 || solutionRevealed ? ' (Assisted)' : ' (Independent)')}
+                (isDiagnostic
+                  ? ' (Diagnostic)'
+                  : isVariantAssisted
+                    ? ' (Assisted)'
+                    : ' (Independent)')}
             </span>
           )}
         </div>
 
         {!gradeResult ? (
-          <div className="panel-recessed" style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-            No test run recorded in this view yet.
+          <div
+            className="panel-recessed"
+            style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}
+          >
+            {runResult && RUNTIME_ONLY_STATUSES.has(runResult.status) ? (
+              <span>
+                Execution ended with <code>{runResult.status}</code>. Runtime interruptions are
+                logged to diagnostics and never count as scored test failures.
+              </span>
+            ) : (
+              <span>No test run recorded in this view yet.</span>
+            )}
             {savedLab?.lastRunAt && (
-              <span className="mono" style={{ display: 'block', marginTop: '0.35rem', fontSize: '0.76rem' }}>
+              <span
+                className="mono"
+                style={{ display: 'block', marginTop: '0.35rem', fontSize: '0.76rem' }}
+              >
                 Last saved run: {savedLab.lastPassedCount}/{savedLab.lastTotalCount} passed ·{' '}
-                {savedLab.passedIndependently
-                  ? 'Independent pass recorded'
-                  : savedLab.passedAssisted
-                    ? 'Assisted pass recorded'
-                    : 'Not yet passed'}
+                {savedLab.historicalIndependentPass
+                  ? `Independent pass recorded (${savedLab.historicalIndependentPass.variantId})`
+                  : savedLab.passedIndependently
+                    ? 'Independent pass recorded'
+                    : savedLab.passedAssisted
+                      ? 'Assisted pass recorded'
+                      : 'Not yet passed'}
               </span>
             )}
           </div>
@@ -338,7 +529,9 @@ export function PythonLabWorkspace({
                   fontSize: '0.84rem',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 600 }}>
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 600 }}
+                >
                   {tc.passed ? (
                     <CheckCircle2 size={15} color="var(--pass)" aria-hidden="true" />
                   ) : (
@@ -347,9 +540,17 @@ export function PythonLabWorkspace({
                   <span>{tc.label}</span>
                 </div>
                 {!tc.passed && (
-                  <div style={{ marginTop: '0.3rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                    <code style={{ display: 'inline-block', marginBottom: '0.25rem' }}>{tc.message}</code>
-                    <div>Hint: {tc.hintOnFail}</div>
+                  <div
+                    style={{
+                      marginTop: '0.3rem',
+                      fontSize: '0.8rem',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    <code style={{ display: 'inline-block', marginBottom: '0.25rem' }}>
+                      {tc.message}
+                    </code>
+                    {!isAssessmentMode && <div>Hint: {tc.hintOnFail}</div>}
                   </div>
                 )}
               </li>
@@ -358,81 +559,99 @@ export function PythonLabWorkspace({
         )}
       </section>
 
-      {/* Progressive Hint Ladder & Optional Solution Reveal */}
-      <section aria-label="Hints and reference solution" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={handleRevealNextHint}
-            disabled={hintsRevealed >= lab.hintLadder.length}
+      {/* Progressive Hint Ladder & Optional Solution Reveal (hidden in Assessment Mode) */}
+      {!isAssessmentMode && (
+        <section
+          aria-label="Hints and reference solution"
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}
+        >
+          <div
+            style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}
           >
-            <HelpCircle size={14} aria-hidden="true" />
-            <span>
-              {hintsRevealed >= lab.hintLadder.length
-                ? `All ${lab.hintLadder.length} hints revealed`
-                : `Reveal Hint (${hintsRevealed}/${lab.hintLadder.length})`}
-            </span>
-          </button>
-
-          {!solutionRevealed && !confirmReveal && (
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => setConfirmReveal(true)}
+              onClick={handleRevealNextHint}
+              disabled={hintsRevealed >= lab.hintLadder.length}
             >
-              <Eye size={14} aria-hidden="true" />
-              <span>Reveal Reference Solution</span>
+              <HelpCircle size={14} aria-hidden="true" />
+              <span>
+                {hintsRevealed >= lab.hintLadder.length
+                  ? `All ${lab.hintLadder.length} hints revealed`
+                  : `Reveal Hint (${hintsRevealed}/${lab.hintLadder.length})`}
+              </span>
             </button>
-          )}
 
-          {(hintsRevealed > 0 || solutionRevealed) && (
-            <span className="badge badge-amber">
-              Assisted mode recorded (solve a fresh variant independently later)
-            </span>
-          )}
-        </div>
+            {!solutionRevealed && !confirmReveal && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setConfirmReveal(true)}
+              >
+                <Eye size={14} aria-hidden="true" />
+                <span>Reveal Reference Solution</span>
+              </button>
+            )}
 
-        {confirmReveal && !solutionRevealed && (
-          <div className="callout callout-caution">
-            <div className="callout-title">Confirm solution reveal</div>
-            <p style={{ marginBottom: 'var(--space-2)', fontSize: '0.86rem' }}>
-              Revealing the reference solution records this lab attempt as assisted rather than independent.
-            </p>
-            <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-              <button type="button" className="btn btn-sm" onClick={handleConfirmRevealSolution}>
-                Yes, show solution
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => setConfirmReveal(false)}>
-                Keep trying myself
-              </button>
+            {isVariantAssisted && !isDiagnostic && (
+              <span className="badge badge-amber">
+                Assisted on variant {activeVariantId} — independent credit disabled on this variant
+              </span>
+            )}
+          </div>
+
+          {confirmReveal && !solutionRevealed && (
+            <div className="callout callout-caution">
+              <div className="callout-title">Confirm solution reveal</div>
+              <p style={{ marginBottom: 'var(--space-2)', fontSize: '0.86rem' }}>
+                Revealing the reference solution records this variant as assisted rather than
+                independent.
+              </p>
+              <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={handleConfirmRevealSolution}
+                >
+                  Yes, show solution
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setConfirmReveal(false)}
+                >
+                  Keep trying myself
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {hintsRevealed > 0 && (
-          <div className="panel-recessed">
-            <div className="callout-title">Hints ({hintsRevealed}/{lab.hintLadder.length})</div>
-            <ol style={{ margin: '0.3rem 0 0', paddingLeft: '1.25rem', fontSize: '0.86rem' }}>
-              {lab.hintLadder.slice(0, hintsRevealed).map((hint, idx) => (
-                <li key={idx} style={{ marginBottom: '0.3rem', color: 'var(--text-secondary)' }}>
-                  {hint}
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
+          {hintsRevealed > 0 && (
+            <div className="panel-recessed">
+              <div className="callout-title">
+                Hints ({hintsRevealed}/{lab.hintLadder.length})
+              </div>
+              <ol style={{ margin: '0.3rem 0 0', paddingLeft: '1.25rem', fontSize: '0.86rem' }}>
+                {lab.hintLadder.slice(0, hintsRevealed).map((hint, idx) => (
+                  <li key={idx} style={{ marginBottom: '0.3rem', color: 'var(--text-secondary)' }}>
+                    {hint}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
 
-        {solutionRevealed && (
-          <div className="panel-recessed">
-            <div className="callout-title">Reference Solution</div>
-            <pre style={{ marginTop: '0.4rem', marginBottom: '0.5rem' }}>
-              <code>{lab.solutionCode}</code>
-            </pre>
-            <p style={{ margin: 0, fontSize: '0.85rem' }}>{lab.solutionExplanation}</p>
-          </div>
-        )}
-      </section>
+          {solutionRevealed && (
+            <div className="panel-recessed">
+              <div className="callout-title">Reference Solution ({resolvedLab.variantId})</div>
+              <pre style={{ marginTop: '0.4rem', marginBottom: '0.5rem' }}>
+                <code>{resolvedLab.solutionCode}</code>
+              </pre>
+              <p style={{ margin: 0, fontSize: '0.85rem' }}>{resolvedLab.solutionExplanation}</p>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 
@@ -440,23 +659,55 @@ export function PythonLabWorkspace({
     <div className="lab-shell" data-lab-id={lab.id}>
       <div className="lab-header">
         <div style={{ maxWidth: '68ch' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
-            <span className="badge badge-accent">{lab.contextLabel}</span>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 'var(--space-2)',
+              marginBottom: 'var(--space-2)',
+            }}
+          >
+            <span className="badge badge-accent">{resolvedLab.contextLabel}</span>
             <span className="badge">
               Browser Python · {lab.resourceLimits.timeoutMs / 1000}s timeout ·{' '}
               {Math.round(lab.resourceLimits.maxOutputChars / 1024)}KB cap
             </span>
-            {savedLab?.passedIndependently && <span className="badge badge-pass">Independent Pass</span>}
-            {!savedLab?.passedIndependently && savedLab?.passedAssisted && (
+            {isDiagnostic ? (
+              <span className="badge badge-amber">
+                Diagnostic Calibration Only (No Lesson Mastery)
+              </span>
+            ) : isAssessmentMode ? (
+              <span className="badge badge-pass">
+                <ShieldCheck size={12} aria-hidden="true" />
+                Assessment Mode (Unassisted)
+              </span>
+            ) : (
+              <span className="badge badge-amber">
+                Practice Mode (Hints &amp; Diagnostics Enabled)
+              </span>
+            )}
+            {savedLab?.historicalIndependentPass && (
+              <span className="badge badge-pass">
+                Independent Pass ({savedLab.historicalIndependentPass.variantId})
+              </span>
+            )}
+            {!savedLab?.historicalIndependentPass && savedLab?.passedAssisted && (
               <span className="badge badge-amber">Assisted Pass</span>
             )}
           </div>
-          <h3 style={{ marginBottom: '0.35rem' }}>{lab.title}</h3>
+          <h3 style={{ marginBottom: '0.35rem' }}>{resolvedLab.title}</h3>
           <p style={{ marginBottom: 'var(--space-2)', fontSize: '0.92rem' }}>
-            <InlineCodeText text={lab.prompt} />
+            <InlineCodeText text={resolvedLab.prompt} />
           </p>
-          <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-            {lab.requirements.map((req, i) => (
+          <ul
+            style={{
+              margin: 0,
+              paddingLeft: '1.2rem',
+              fontSize: '0.84rem',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            {resolvedLab.requirements.map((req, i) => (
               <li key={i} style={{ marginBottom: '0.2rem' }}>
                 <InlineCodeText text={req} />
               </li>
@@ -464,7 +715,54 @@ export function PythonLabWorkspace({
           </ul>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', alignItems: 'flex-end' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 'var(--space-2)',
+            alignItems: 'flex-end',
+          }}
+        >
+          {!isDiagnostic && (
+            <div
+              style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1)', justifyContent: 'flex-end' }}
+              role="group"
+              aria-label="Lab attempt mode"
+            >
+              <button
+                type="button"
+                className={`btn btn-sm ${effectiveMode === 'assessment' ? 'btn-primary' : ''}`}
+                disabled={isVariantAssisted}
+                onClick={() => handleSelectMode('assessment')}
+                title={
+                  isVariantAssisted
+                    ? 'Variant already assisted — switch to a fresh variant for independent assessment'
+                    : 'Hide hints, pitfalls, and solutions to earn independent mastery credit'
+                }
+              >
+                Independent Assessment Mode
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${effectiveMode === 'practice' ? 'btn-primary' : ''}`}
+                onClick={() => handleSelectMode('practice')}
+              >
+                Practice Mode
+              </button>
+            </div>
+          )}
+
+          {!isDiagnostic && isVariantAssisted && unseenVariantId && (
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={handleSwitchFreshVariant}
+            >
+              <RefreshCw size={13} aria-hidden="true" />
+              <span>Switch to Fresh Assessment Variant</span>
+            </button>
+          )}
+
           {showPopoutLink && (
             <Link to={`/lab/${lab.id}`} className="btn btn-sm">
               <Maximize2 size={13} aria-hidden="true" />
@@ -472,7 +770,7 @@ export function PythonLabWorkspace({
             </Link>
           )}
           <span className="mono" style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-            Objectives: {lab.objectiveIds.join(', ')}
+            Variant {resolvedLab.variantId} · Objectives: {lab.objectiveIds.join(', ')}
           </span>
         </div>
       </div>
@@ -483,19 +781,29 @@ export function PythonLabWorkspace({
           style={{ ['--split-left' as string]: `${splitPercent}%` }}
         >
           {editorPane}
-          <button
-            type="button"
+          <div
+            role="separator"
+            tabIndex={0}
             className="split-handle"
-            aria-label="Adjust split pane width (use left or right arrow keys)"
+            aria-label="Adjust split pane width"
+            aria-orientation="vertical"
+            aria-valuemin={35}
+            aria-valuemax={68}
+            aria-valuenow={splitPercent}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowLeft') setSplitPercent((p) => Math.max(35, p - 4));
-              if (e.key === 'ArrowRight') setSplitPercent((p) => Math.min(68, p + 4));
+              if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setSplitPercent((p) => Math.max(35, p - 4));
+              } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setSplitPercent((p) => Math.min(68, p + 4));
+              }
             }}
             onClick={() => setSplitPercent((p) => (p === 52 ? 60 : p === 60 ? 44 : 52))}
             title="Click or use ArrowLeft/ArrowRight to resize panels"
           >
             <span className="split-handle-bar" aria-hidden="true" />
-          </button>
+          </div>
           {outputPane}
         </div>
       ) : (
@@ -505,8 +813,10 @@ export function PythonLabWorkspace({
         </>
       )}
 
-      {lab.commonErrors.length > 0 && (
+      {!isAssessmentMode && lab.commonErrors.length > 0 && (
         <details
+          open={pitfallOpen}
+          onToggle={(e) => handleTogglePitfalls((e.currentTarget as HTMLDetailsElement).open)}
           style={{
             borderTop: '1px solid var(--border-subtle)',
             padding: 'var(--space-3) var(--space-4)',
@@ -528,7 +838,11 @@ export function PythonLabWorkspace({
           </summary>
           <div style={{ marginTop: 'var(--space-3)', display: 'grid', gap: 'var(--space-2)' }}>
             {lab.commonErrors.map((err, i) => (
-              <div key={i} className="panel" style={{ padding: 'var(--space-3)', fontSize: '0.84rem' }}>
+              <div
+                key={i}
+                className="panel"
+                style={{ padding: 'var(--space-3)', fontSize: '0.84rem' }}
+              >
                 <div>
                   <strong>Symptom:</strong> {err.symptom}
                 </div>

@@ -8,23 +8,58 @@
   "objectives": [
     {
       "id": "M01.L01.OBJ1",
-      "observableSkill": "Distinguish assignment (=) from equality comparison (==) in statements and expressions."
+      "observableSkill": "Distinguish assignment (=) from equality comparison (==) in statements and expressions.",
+      "evidenceRequirements": {
+        "recognition": true,
+        "understanding": true,
+        "implementation": true,
+        "transfer": true,
+        "retention": true
+      }
     },
     {
       "id": "M01.L01.OBJ2",
-      "observableSkill": "Inspect and differentiate core Python value types (int, float, str, bool)."
+      "observableSkill": "Inspect and differentiate core Python value types (int, float, str, bool).",
+      "evidenceRequirements": {
+        "recognition": true,
+        "understanding": true,
+        "implementation": true,
+        "transfer": true,
+        "retention": true
+      }
     },
     {
       "id": "M01.L01.OBJ3",
-      "observableSkill": "Trace sequential variable reassignment and explain why rebinding one name leaves aliases unchanged."
+      "observableSkill": "Trace sequential variable reassignment and explain why rebinding one name leaves aliases unchanged.",
+      "evidenceRequirements": {
+        "recognition": true,
+        "understanding": true,
+        "implementation": true,
+        "transfer": true,
+        "retention": true
+      }
     },
     {
       "id": "M01.L01.OBJ4",
-      "observableSkill": "Predict exact program stdout and intermediate variable values before executing code."
+      "observableSkill": "Predict exact program stdout and intermediate variable values before executing code.",
+      "evidenceRequirements": {
+        "recognition": true,
+        "understanding": true,
+        "implementation": false,
+        "transfer": false,
+        "retention": true
+      }
     },
     {
       "id": "M01.L01.OBJ5",
-      "observableSkill": "Convert numeric strings safely using .strip(), float()/int(), and ValueError handling without silent bugs."
+      "observableSkill": "Convert numeric strings safely using .strip(), float()/int(), and ValueError handling without silent bugs.",
+      "evidenceRequirements": {
+        "recognition": true,
+        "understanding": false,
+        "implementation": true,
+        "transfer": true,
+        "retention": true
+      }
     }
   ],
   "estimateMinutes": 45,
@@ -267,6 +302,49 @@
           "code": "res = evaluate_score_record(\"MockModel-Zeta\", \"nan\", 0.0, 85.0)\nassert res[\"is_valid\"] is False and res[\"passed\"] is False, f\"'nan' should be rejected: {res}\"",
           "hintOnFail": "Use math.isfinite(parsed_score) so 'nan' or 'inf' is treated as invalid."
         }
+      ],
+      "contentVersion": "0.1.0",
+      "testVersion": "0.1.0",
+      "variants": [
+        {
+          "variantId": "v2",
+          "title": "Lab 1 (Variant B): Benchmark Metric Normalizer",
+          "contextLabel": "Fictional Evaluation Score Records · Unseen Variant",
+          "prompt": "Implement `normalize_eval_metric(run_label, raw_value_str, offset_points, min_cutoff)` to safely parse a synthetic benchmark metric string, apply a calibration offset via reassignment, and check exact cutoff matches.",
+          "requirements": [
+            "Strip whitespace from `raw_value_str` and parse with `float(...)` inside `try ... except (ValueError, TypeError)`, rejecting empty strings and non-finite floats (`nan`/`inf`).",
+            "On invalid input return `{\"run_label\": str(run_label), \"base_value\": None, \"adjusted_value\": None, \"valid\": False, \"hits_exact_cutoff\": False, \"meets_cutoff\": False}`.",
+            "When valid: preserve `base_value` as the parsed `float`, compute `adjusted_value = round(base_value + float(offset_points), 2)` via reassignment, set `hits_exact_cutoff = (adjusted_value == float(min_cutoff))`, and `meets_cutoff = (adjusted_value >= float(min_cutoff))`."
+          ],
+          "starterCode": "def normalize_eval_metric(run_label, raw_value_str, offset_points, min_cutoff):\n    \"\"\"Parse raw benchmark metric string and compute adjusted pass status.\"\"\"\n    return {\n        \"run_label\": str(run_label),\n        \"base_value\": None,\n        \"adjusted_value\": None,\n        \"valid\": False,\n        \"hits_exact_cutoff\": False,\n        \"meets_cutoff\": False,\n    }\n",
+          "solutionCode": "import math\n\ndef normalize_eval_metric(run_label, raw_value_str, offset_points, min_cutoff):\n    \"\"\"Parse raw benchmark metric string and compute adjusted pass status.\"\"\"\n    try:\n        cleaned = str(raw_value_str).strip()\n        if not cleaned:\n            raise ValueError(\"empty\")\n        base_value = float(cleaned)\n        if not math.isfinite(base_value):\n            raise ValueError(\"non-finite\")\n    except (ValueError, TypeError):\n        return {\n            \"run_label\": str(run_label),\n            \"base_value\": None,\n            \"adjusted_value\": None,\n            \"valid\": False,\n            \"hits_exact_cutoff\": False,\n            \"meets_cutoff\": False,\n        }\n\n    cutoff = float(min_cutoff)\n    adjusted_value = base_value\n    adjusted_value = round(adjusted_value + float(offset_points), 2)\n    return {\n        \"run_label\": str(run_label),\n        \"base_value\": base_value,\n        \"adjusted_value\": adjusted_value,\n        \"valid\": True,\n        \"hits_exact_cutoff\": (adjusted_value == cutoff),\n        \"meets_cutoff\": (adjusted_value >= cutoff),\n    }\n",
+          "solutionExplanation": "Parses whitespace-trimmed numeric strings with math.isfinite validation, preserves base_value while rebinding adjusted_value, and uses == for exact boundary comparison.",
+          "expectedOutputs": [
+            "{'run_label': 'Run-A', 'base_value': 77.5, 'adjusted_value': 80.0, 'valid': True, 'hits_exact_cutoff': True, 'meets_cutoff': True}"
+          ],
+          "tests": [
+            {
+              "id": "lab1-v2-t1",
+              "label": "Trims whitespace and hits exact cutoff",
+              "code": "res = normalize_eval_metric(\"Run-A\", \" 77.5 \", 2.5, 80.0)\nassert res == {\"run_label\": \"Run-A\", \"base_value\": 77.5, \"adjusted_value\": 80.0, \"valid\": True, \"hits_exact_cutoff\": True, \"meets_cutoff\": True}, f\"Got {res}\"",
+              "hintOnFail": "Strip whitespace, convert to float, add offset_points, and compare with ==."
+            },
+            {
+              "id": "lab1-v2-t2",
+              "label": "Rejects malformed string and inf/nan cleanly",
+              "code": "for bad in (\"N/A\", \"92%\", \"\", \"inf\", None):\n    res = normalize_eval_metric(\"Run-B\", bad, 0.0, 80.0)\n    assert res == {\"run_label\": \"Run-B\", \"base_value\": None, \"adjusted_value\": None, \"valid\": False, \"hits_exact_cutoff\": False, \"meets_cutoff\": False}, f\"Failed on {bad!r}: {res}\"",
+              "hintOnFail": "Guard float() with try/except (ValueError, TypeError) and math.isfinite()."
+            },
+            {
+              "id": "lab1-v2-t3",
+              "label": "Score below cutoff returns meets_cutoff=False",
+              "code": "res = normalize_eval_metric(\"Run-C\", \"71\", 4.0, 80)\nassert res == {\"run_label\": \"Run-C\", \"base_value\": 71.0, \"adjusted_value\": 75.0, \"valid\": True, \"hits_exact_cutoff\": False, \"meets_cutoff\": False}, f\"Got {res}\"",
+              "hintOnFail": "Ensure base_value is float and meets_cutoff checks adjusted_value >= float(min_cutoff)."
+            }
+          ],
+          "contentVersion": "0.1.0",
+          "testVersion": "0.1.0"
+        }
       ]
     },
     {
@@ -342,6 +420,49 @@
           "code": "res = prepare_parcel_label(\"PKG-108\", \"0.4\", 0.5, 15.0)\nassert res == {\"parcel_id\": \"PKG-108\", \"gross_kg\": 0.4, \"net_kg\": None, \"at_exact_limit\": False, \"within_limit\": False, \"status\": \"INVALID_WEIGHT\"}, f\"Got {res}\"",
           "hintOnFail": "Check if net_kg <= 0 after subtracting tare_kg and return status='INVALID_WEIGHT' with net_kg=None."
         }
+      ],
+      "contentVersion": "0.1.0",
+      "testVersion": "0.1.0",
+      "variants": [
+        {
+          "variantId": "v2",
+          "title": "Lab 2 (Variant B · Transfer): Freight Crate Net Load Verifier",
+          "contextLabel": "Non-Clinical Transfer Task · Freight Dispatch",
+          "prompt": "Implement `classify_shipment_batch(batch_code, raw_payload_kg, crate_kg, limit_kg)` to parse gross scale text safely, subtract crate mass, and classify exact boundaries.",
+          "requirements": [
+            "Safely parse `raw_payload_kg` to a finite `float`; on failure return `gross_kg=None`, `net_kg=None`, `exact_limit=False`, `approved=False`, `status=\"BAD_READING\"`.",
+            "Compute `net_kg = round(gross_kg - float(crate_kg), 2)`. If `net_kg <= 0`, return `gross_kg`, `net_kg=None`, `exact_limit=False`, `approved=False`, `status=\"BAD_READING\"`.",
+            "Otherwise compute `exact_limit = (net_kg == float(limit_kg))`, `approved = (net_kg <= float(limit_kg))`, and `status = \"DISPATCH\"` if `approved` else `\"HOLD_HEAVY\"`."
+          ],
+          "starterCode": "def classify_shipment_batch(batch_code, raw_payload_kg, crate_kg, limit_kg):\n    \"\"\"Parse raw scale string, subtract crate weight, and classify freight batch.\"\"\"\n    return {\n        \"batch_code\": str(batch_code),\n        \"gross_kg\": None,\n        \"net_kg\": None,\n        \"exact_limit\": False,\n        \"approved\": False,\n        \"status\": \"BAD_READING\",\n    }\n",
+          "solutionCode": "import math\n\ndef classify_shipment_batch(batch_code, raw_payload_kg, crate_kg, limit_kg):\n    \"\"\"Parse raw scale string, subtract crate weight, and classify freight batch.\"\"\"\n    try:\n        cleaned = str(raw_payload_kg).strip()\n        if not cleaned:\n            raise ValueError(\"blank\")\n        gross_kg = float(cleaned)\n        if not math.isfinite(gross_kg):\n            raise ValueError(\"non-finite\")\n    except (ValueError, TypeError):\n        return {\n            \"batch_code\": str(batch_code),\n            \"gross_kg\": None,\n            \"net_kg\": None,\n            \"exact_limit\": False,\n            \"approved\": False,\n            \"status\": \"BAD_READING\",\n        }\n\n    net_kg = round(gross_kg - float(crate_kg), 2)\n    if net_kg <= 0:\n        return {\n            \"batch_code\": str(batch_code),\n            \"gross_kg\": gross_kg,\n            \"net_kg\": None,\n            \"exact_limit\": False,\n            \"approved\": False,\n            \"status\": \"BAD_READING\",\n        }\n\n    cap = float(limit_kg)\n    exact_limit = (net_kg == cap)\n    approved = (net_kg <= cap)\n    return {\n        \"batch_code\": str(batch_code),\n        \"gross_kg\": gross_kg,\n        \"net_kg\": net_kg,\n        \"exact_limit\": exact_limit,\n        \"approved\": approved,\n        \"status\": \"DISPATCH\" if approved else \"HOLD_HEAVY\",\n    }\n",
+          "solutionExplanation": "Applies defensive float parsing, rounds net_kg after subtracting crate_kg, and distinguishes == from <= for dispatch classification.",
+          "expectedOutputs": [
+            "{'batch_code': 'B-201', 'gross_kg': 22.5, 'net_kg': 20.0, 'exact_limit': True, 'approved': True, 'status': 'DISPATCH'}"
+          ],
+          "tests": [
+            {
+              "id": "lab2-v2-t1",
+              "label": "Exact limit returns DISPATCH and exact_limit=True",
+              "code": "res = classify_shipment_batch(\"B-201\", \" 22.5 \", 2.5, 20.0)\nassert res == {\"batch_code\": \"B-201\", \"gross_kg\": 22.5, \"net_kg\": 20.0, \"exact_limit\": True, \"approved\": True, \"status\": \"DISPATCH\"}, f\"Got {res}\"",
+              "hintOnFail": "Trim spaces, parse float, subtract crate_kg, and check == float(limit_kg)."
+            },
+            {
+              "id": "lab2-v2-t2",
+              "label": "Overweight crate returns HOLD_HEAVY",
+              "code": "res = classify_shipment_batch(\"B-202\", \"25.0\", 2.0, 20.0)\nassert res == {\"batch_code\": \"B-202\", \"gross_kg\": 25.0, \"net_kg\": 23.0, \"exact_limit\": False, \"approved\": False, \"status\": \"HOLD_HEAVY\"}, f\"Got {res}\"",
+              "hintOnFail": "When net_kg > limit_kg, return approved=False and status='HOLD_HEAVY'."
+            },
+            {
+              "id": "lab2-v2-t3",
+              "label": "Invalid unit string and non-positive net weight return BAD_READING",
+              "code": "assert classify_shipment_batch(\"B-203\", \"19lbs\", 2.0, 20.0)[\"status\"] == \"BAD_READING\"\nassert classify_shipment_batch(\"B-204\", \"1.5\", 2.0, 20.0) == {\"batch_code\": \"B-204\", \"gross_kg\": 1.5, \"net_kg\": None, \"exact_limit\": False, \"approved\": False, \"status\": \"BAD_READING\"}",
+              "hintOnFail": "Handle ValueError and net_kg <= 0 by returning status='BAD_READING'."
+            }
+          ],
+          "contentVersion": "0.1.0",
+          "testVersion": "0.1.0"
+        }
       ]
     }
   ],
@@ -365,7 +486,30 @@
         }
       ],
       "correctOptionId": "b",
-      "explanation": "`=` performs name binding (assignment) and produces no value; `==` evaluates whether two objects are equal and returns `True` or `False`."
+      "explanation": "`=` performs name binding (assignment) and produces no value; `==` evaluates whether two objects are equal and returns `True` or `False`.",
+      "contentVersion": "0.1.0",
+      "variants": [
+        {
+          "variantId": "v2",
+          "question": "What happens if you write `if threshold = 90:` in Python 3?",
+          "options": [
+            {
+              "id": "a",
+              "text": "Python assigns `90` to `threshold` and enters the `if` branch."
+            },
+            {
+              "id": "b",
+              "text": "Python raises a `SyntaxError` because `=` is an assignment statement, not a `==` comparison expression."
+            },
+            {
+              "id": "c",
+              "text": "Python compares `threshold` to `90` and returns `False`."
+            }
+          ],
+          "correctOptionId": "b",
+          "explanation": "Assignment (`=`) is a statement and cannot be used inside a plain `if` condition; use `==` for equality comparison."
+        }
+      ]
     },
     {
       "id": "M01-L01-Q2",
@@ -387,7 +531,31 @@
         }
       ],
       "correctOptionId": "b",
-      "explanation": "True division (`/`) in Python 3 always produces a `float` (`5.0`), even when both operands are integers that divide evenly. Floor division (`//`) yields an `int`."
+      "explanation": "True division (`/`) in Python 3 always produces a `float` (`5.0`), even when both operands are integers that divide evenly. Floor division (`//`) yields an `int`.",
+      "contentVersion": "0.1.0",
+      "variants": [
+        {
+          "variantId": "v2",
+          "question": "What does `print(\"42\" == 42, 42 == 42.0)` output in Python 3?",
+          "codeSnippet": "print(\"42\" == 42, 42 == 42.0)",
+          "options": [
+            {
+              "id": "a",
+              "text": "True True"
+            },
+            {
+              "id": "b",
+              "text": "False True"
+            },
+            {
+              "id": "c",
+              "text": "False False"
+            }
+          ],
+          "correctOptionId": "b",
+          "explanation": "`str` (`\"42\"`) is never equal to `int` (`42`), whereas `int` (`42`) and `float` (`42.0`) represent the same numeric value so `42 == 42.0` is `True`."
+        }
+      ]
     },
     {
       "id": "M01-L01-Q3",
@@ -409,7 +577,31 @@
         }
       ],
       "correctOptionId": "b",
-      "explanation": "Reassigning `score = score + 15` binds the label `score` to a new `75` object. `snapshot` remains bound to the original `60` object."
+      "explanation": "Reassigning `score = score + 15` binds the label `score` to a new `75` object. `snapshot` remains bound to the original `60` object.",
+      "contentVersion": "0.1.0",
+      "variants": [
+        {
+          "variantId": "v2",
+          "question": "After these three lines run, what is `baseline`?",
+          "codeSnippet": "baseline = 40.0\ncurrent = baseline\ncurrent = current + 12.5",
+          "options": [
+            {
+              "id": "a",
+              "text": "52.5"
+            },
+            {
+              "id": "b",
+              "text": "40.0"
+            },
+            {
+              "id": "c",
+              "text": "12.5"
+            }
+          ],
+          "correctOptionId": "b",
+          "explanation": "Rebinding `current` moves only the `current` name to `52.5`; `baseline` stays bound to `40.0`."
+        }
+      ]
     },
     {
       "id": "M01-L01-Q4",
@@ -431,7 +623,31 @@
         }
       ],
       "correctOptionId": "b",
-      "explanation": "`\"9\" > \"81\"` compares strings lexicographically (`'9' > '8'` -> `True`), whereas `int(\"9\") > int(\"81\")` compares numbers (`9 > 81` -> `False`)."
+      "explanation": "`\"9\" > \"81\"` compares strings lexicographically (`'9' > '8'` -> `True`), whereas `int(\"9\") > int(\"81\")` compares numbers (`9 > 81` -> `False`).",
+      "contentVersion": "0.1.0",
+      "variants": [
+        {
+          "variantId": "v2",
+          "question": "Predict the exact stdout of this 4-line snippet:",
+          "codeSnippet": "x = \"12\"\ny = \"3\"\nprint(x < y, float(x) < float(y))",
+          "options": [
+            {
+              "id": "a",
+              "text": "False False"
+            },
+            {
+              "id": "b",
+              "text": "True False"
+            },
+            {
+              "id": "c",
+              "text": "False True"
+            }
+          ],
+          "correctOptionId": "b",
+          "explanation": "`\"12\" < \"3\"` compares `'1'` against `'3'` lexicographically (`True`), while `12.0 < 3.0` is `False`."
+        }
+      ]
     },
     {
       "id": "M01-L01-Q5",
@@ -452,7 +668,30 @@
         }
       ],
       "correctOptionId": "b",
-      "explanation": "`bool(s)` tests string non-emptiness, not textual meaning. Compare `s.strip().lower() == \"true\"` explicitly instead."
+      "explanation": "`bool(s)` tests string non-emptiness, not textual meaning. Compare `s.strip().lower() == \"true\"` explicitly instead.",
+      "contentVersion": "0.1.0",
+      "variants": [
+        {
+          "variantId": "v2",
+          "question": "Which guard prevents `float(\"nan\")` from slipping past `try/except ValueError` as a valid score?",
+          "options": [
+            {
+              "id": "a",
+              "text": "Using `raw.strip()` before `float(raw)`"
+            },
+            {
+              "id": "b",
+              "text": "Checking `math.isfinite(parsed_score)` after parsing `float(...)`"
+            },
+            {
+              "id": "c",
+              "text": "Casting `bool(parsed_score)` after `float(...)`"
+            }
+          ],
+          "correctOptionId": "b",
+          "explanation": "`float(\"nan\")` and `float(\"inf\")` succeed without raising `ValueError`; `math.isfinite()` rejects both."
+        }
+      ]
     }
   ],
   "recallItems": [
@@ -599,7 +838,7 @@
     {
       "objectiveId": "M01.L01.OBJ4",
       "quizIds": ["M01-L01-Q4"],
-      "labIds": ["M01-L01-lab1"],
+      "labIds": [],
       "recallIds": ["M01-L01-REC4"]
     },
     {

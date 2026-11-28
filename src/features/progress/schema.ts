@@ -1,9 +1,86 @@
 import { z } from 'zod';
-import type { AxiomProgressState } from './types';
+import type {
+  AssistanceEventType,
+  AxiomProgressState,
+  AxiomProgressStateV1,
+  LabProgress,
+  LabVariantExposure,
+  ObjectiveProgress,
+  QuizAttempt,
+} from './types';
+
+export const CompetencyDimensionSchema = z.enum([
+  'recognition',
+  'understanding',
+  'implementation',
+  'transfer',
+  'retention',
+]);
+
+export const CompetencyDimensionsStatusSchema = z.object({
+  recognition: z.boolean(),
+  understanding: z.boolean(),
+  implementation: z.boolean(),
+  transfer: z.boolean(),
+  retention: z.boolean(),
+});
+
+export const EvidenceModeSchema = z.enum(['diagnostic', 'practice', 'assessment', 'review']);
+export const EvidenceSourceSchema = z.enum(['deterministic', 'examiner', 'self_reported']);
+export const EvidenceOutcomeSchema = z.enum(['pass', 'fail']);
+
+export const AssistanceEventTypeSchema = z.enum([
+  'hint',
+  'hint_on_fail',
+  'pitfall',
+  'solution_reveal',
+  'left_assessment',
+]);
+
+export const EvidenceRecordSchema = z.object({
+  id: z.string().min(1),
+  objectiveIds: z.array(z.string().min(1)),
+  itemId: z.string().min(1),
+  variantId: z.string().min(1),
+  contentVersion: z.string().min(1),
+  testVersion: z.string().min(1),
+  timestamp: z.string().min(1),
+  mode: EvidenceModeSchema,
+  evidenceType: CompetencyDimensionSchema,
+  source: EvidenceSourceSchema,
+  outcome: EvidenceOutcomeSchema,
+  assisted: z.boolean(),
+  assistanceEvents: z.array(AssistanceEventTypeSchema),
+  codeSnapshot: z.string().optional(),
+  testSummary: z
+    .object({
+      passedCount: z.number().int().min(0),
+      totalCount: z.number().int().min(0),
+      status: z.string().min(1),
+    })
+    .optional(),
+  reasoningText: z.string().optional(),
+  earlyPractice: z.boolean().optional(),
+});
+
+export const RuntimeEventSchema = z.object({
+  id: z.string().min(1).optional(),
+  kind: z.enum(['stopped', 'timeout', 'init_error', 'worker_error']),
+  itemId: z.string().min(1),
+  timestamp: z.string().min(1),
+  detail: z.string(),
+});
 
 export const ObjectiveProgressSchema = z.object({
   objectiveId: z.string().min(1),
   status: z.enum(['unattempted', 'learning', 'demonstrated']),
+  historicalAttainment: z.boolean().optional(),
+  currentReadiness: z.enum(['unattempted', 'learning', 'demonstrated', 'needs_review']).optional(),
+  needsReview: z.boolean().optional(),
+  needsReviewReason: z.string().nullable().optional(),
+  implementationInvalidated: z.boolean().optional(),
+  legacyUnverified: z.boolean().optional(),
+  dimensions: CompetencyDimensionsStatusSchema.optional(),
   attempts: z.number().int().min(0),
   independentPasses: z.number().int().min(0),
   assistedPasses: z.number().int().min(0),
@@ -13,6 +90,7 @@ export const ObjectiveProgressSchema = z.object({
   lastIndependentPassAt: z.string().nullable(),
   reviewStepIndex: z.number().int().min(0),
   nextReviewAt: z.string().nullable(),
+  lastScheduledReviewWindowAt: z.string().nullable().optional(),
 });
 
 export const LabAttemptRecordSchema = z.object({
@@ -24,11 +102,45 @@ export const LabAttemptRecordSchema = z.object({
   hintsUsed: z.number().int().min(0),
   solutionRevealed: z.boolean(),
   status: z.string().min(1),
+  variantId: z.string().min(1).optional(),
+  mode: EvidenceModeSchema.optional(),
+});
+
+export const LabTestSnapshotSchema = z.object({
+  code: z.string(),
+  timestamp: z.string().min(1),
+  passedCount: z.number().int().min(0),
+  totalCount: z.number().int().min(0),
+  allPassed: z.boolean(),
+  status: z.string().min(1),
+  testVersion: z.string().min(1),
+  mode: EvidenceModeSchema,
+  variantId: z.string().min(1),
+});
+
+export const LabIndependentPassRecordSchema = z.object({
+  code: z.string(),
+  timestamp: z.string().min(1),
+  variantId: z.string().min(1),
+  testVersion: z.string().min(1),
+});
+
+export const LabVariantExposureSchema = z.object({
+  assisted: z.boolean(),
+  assistanceEvents: z.array(AssistanceEventTypeSchema),
+  hintsRevealed: z.number().int().min(0),
+  solutionRevealed: z.boolean(),
+  pitfallViewed: z.boolean(),
 });
 
 export const LabProgressSchema = z.object({
   labId: z.string().min(1),
-  latestCode: z.string(),
+  currentCode: z.string().optional(),
+  latestCode: z.string().optional(),
+  lastTestedSnapshot: LabTestSnapshotSchema.nullable().optional(),
+  historicalIndependentPass: LabIndependentPassRecordSchema.nullable().optional(),
+  exposedVariants: z.record(z.string(), LabVariantExposureSchema).optional(),
+  activeVariantId: z.string().min(1).optional(),
   hintsRevealed: z.number().int().min(0),
   solutionRevealed: z.boolean(),
   passedIndependently: z.boolean(),
@@ -48,9 +160,19 @@ export const PredictionAttemptSchema = z.object({
   timestamp: z.string().min(1),
 });
 
+export const QuizAttemptSnapshotSchema = z.object({
+  selectedOptionId: z.string().min(1),
+  correct: z.boolean(),
+  timestamp: z.string().min(1),
+  variantId: z.string().min(1),
+});
+
 export const QuizAttemptSchema = z.object({
   quizId: z.string().min(1),
   objectiveId: z.string().min(1),
+  firstAttempt: QuizAttemptSnapshotSchema.optional(),
+  variants: z.record(z.string(), QuizAttemptSnapshotSchema).optional(),
+  activeVariantId: z.string().min(1).optional(),
   selectedOptionId: z.string().min(1),
   correct: z.boolean(),
   timestamp: z.string().min(1),
@@ -72,9 +194,11 @@ export const ReviewHistoryEntrySchema = z.object({
   correct: z.boolean(),
   timestamp: z.string().min(1),
   nextIntervalDays: z.number().int().positive(),
+  earlyPractice: z.boolean().optional(),
+  source: EvidenceSourceSchema.optional(),
 });
 
-export const AxiomProgressStateSchema = z.object({
+export const AxiomProgressStateV1Schema = z.object({
   schemaVersion: z.literal(1),
   updatedAt: z.string().min(1),
   preferences: z.object({
@@ -90,11 +214,29 @@ export const AxiomProgressStateSchema = z.object({
   notes: z.record(z.string(), z.string()),
 });
 
+export const AxiomProgressStateSchema = z.object({
+  schemaVersion: z.literal(2),
+  updatedAt: z.string().min(1),
+  preferences: z.object({
+    theme: z.enum(['dark', 'light']),
+    reducedMotion: z.boolean(),
+  }),
+  diagnostic: DiagnosticRecordSchema.nullable(),
+  objectives: z.record(z.string(), ObjectiveProgressSchema),
+  labs: z.record(z.string(), LabProgressSchema),
+  predictions: z.record(z.string(), PredictionAttemptSchema),
+  quizzes: z.record(z.string(), QuizAttemptSchema),
+  evidenceRecords: z.array(EvidenceRecordSchema),
+  runtimeEvents: z.array(RuntimeEventSchema),
+  reviewHistory: z.array(ReviewHistoryEntrySchema),
+  notes: z.record(z.string(), z.string()),
+});
+
 export function createInitialProgressState(
   now = new Date().toISOString(),
 ): AxiomProgressState {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     updatedAt: now,
     preferences: {
       theme: 'dark',
@@ -105,7 +247,198 @@ export function createInitialProgressState(
     labs: {},
     predictions: {},
     quizzes: {},
+    evidenceRecords: [],
+    runtimeEvents: [],
     reviewHistory: [],
     notes: {},
+  };
+}
+
+function normalizeLabProgress(lab: z.infer<typeof LabProgressSchema>): LabProgress {
+  const code = lab.currentCode ?? lab.latestCode ?? '';
+  const activeVariantId = lab.activeVariantId ?? 'v1';
+  const defaultEvents: AssistanceEventType[] = [];
+  if (lab.hintsRevealed > 0) defaultEvents.push('hint');
+  if (lab.solutionRevealed) defaultEvents.push('solution_reveal');
+
+  const exposedVariants: Record<string, LabVariantExposure> = lab.exposedVariants
+    ? { ...lab.exposedVariants }
+    : {};
+
+  if (!exposedVariants[activeVariantId] && (lab.hintsRevealed > 0 || lab.solutionRevealed)) {
+    exposedVariants[activeVariantId] = {
+      assisted: true,
+      assistanceEvents: defaultEvents,
+      hintsRevealed: lab.hintsRevealed,
+      solutionRevealed: lab.solutionRevealed,
+      pitfallViewed: false,
+    };
+  }
+
+  return {
+    ...lab,
+    currentCode: code,
+    latestCode: code,
+    lastTestedSnapshot: lab.lastTestedSnapshot ?? null,
+    historicalIndependentPass: lab.historicalIndependentPass ?? null,
+    exposedVariants,
+    activeVariantId,
+  };
+}
+
+function normalizeQuizAttempt(quiz: z.infer<typeof QuizAttemptSchema>): QuizAttempt {
+  const activeVariantId = quiz.activeVariantId ?? quiz.firstAttempt?.variantId ?? 'v1';
+  const firstAttempt = quiz.firstAttempt ?? {
+    selectedOptionId: quiz.selectedOptionId,
+    correct: quiz.correct,
+    timestamp: quiz.timestamp,
+    variantId: activeVariantId,
+  };
+  const variants = quiz.variants
+    ? { ...quiz.variants }
+    : { [firstAttempt.variantId]: firstAttempt };
+
+  return {
+    quizId: quiz.quizId,
+    objectiveId: quiz.objectiveId,
+    firstAttempt,
+    variants,
+    activeVariantId,
+    selectedOptionId: firstAttempt.selectedOptionId,
+    correct: firstAttempt.correct,
+    timestamp: firstAttempt.timestamp,
+  };
+}
+
+function normalizeV2State(parsed: z.infer<typeof AxiomProgressStateSchema>): AxiomProgressState {
+  const labs: Record<string, LabProgress> = {};
+  for (const [id, lab] of Object.entries(parsed.labs)) {
+    labs[id] = normalizeLabProgress(lab);
+  }
+  const quizzes: Record<string, QuizAttempt> = {};
+  for (const [id, quiz] of Object.entries(parsed.quizzes)) {
+    quizzes[id] = normalizeQuizAttempt(quiz);
+  }
+  return {
+    ...parsed,
+    labs,
+    quizzes,
+  };
+}
+
+/**
+ * Migrates Sprint 0 v1 progress payloads cleanly to v2 without fabricating
+ * independent implementation or retention evidence records (M-3).
+ */
+export function migrateV1ToV2(raw: unknown): AxiomProgressState {
+  const parsedV2 = AxiomProgressStateSchema.safeParse(raw);
+  if (parsedV2.success) {
+    return normalizeV2State(parsedV2.data);
+  }
+
+  const parsedV1 = AxiomProgressStateV1Schema.safeParse(raw);
+  if (!parsedV1.success) {
+    const firstIssue = parsedV1.error.issues[0];
+    throw new Error(
+      `Unsupported or corrupt progress payload${
+        firstIssue ? ` at ${firstIssue.path.join('.')}: ${firstIssue.message}` : '.'
+      }`,
+    );
+  }
+
+  const v1: AxiomProgressStateV1 = parsedV1.data as AxiomProgressStateV1;
+
+  const labs: Record<string, LabProgress> = {};
+  for (const [labId, lab] of Object.entries(v1.labs)) {
+    const code = lab.currentCode ?? lab.latestCode ?? '';
+    const assistanceEvents: AssistanceEventType[] = [];
+    if (lab.hintsRevealed > 0) assistanceEvents.push('hint');
+    if (lab.solutionRevealed) assistanceEvents.push('solution_reveal');
+
+    labs[labId] = {
+      ...lab,
+      currentCode: code,
+      latestCode: code,
+      lastTestedSnapshot: null,
+      // Never fabricate historicalIndependentPass from unverified v1 snapshots
+      historicalIndependentPass: null,
+      activeVariantId: 'v1',
+      exposedVariants: {
+        v1: {
+          assisted: lab.hintsRevealed > 0 || lab.solutionRevealed,
+          assistanceEvents,
+          hintsRevealed: lab.hintsRevealed,
+          solutionRevealed: lab.solutionRevealed,
+          pitfallViewed: false,
+        },
+      },
+    };
+  }
+
+  const quizzes: Record<string, QuizAttempt> = {};
+  for (const [quizId, q] of Object.entries(v1.quizzes)) {
+    const firstAttempt = {
+      selectedOptionId: q.selectedOptionId,
+      correct: q.correct,
+      timestamp: q.timestamp,
+      variantId: 'v1',
+    };
+    quizzes[quizId] = {
+      quizId: q.quizId,
+      objectiveId: q.objectiveId,
+      firstAttempt,
+      variants: { v1: firstAttempt },
+      activeVariantId: 'v1',
+      selectedOptionId: q.selectedOptionId,
+      correct: q.correct,
+      timestamp: q.timestamp,
+    };
+  }
+
+  const objectives: Record<string, ObjectiveProgress> = {};
+  for (const [objId, obj] of Object.entries(v1.objectives)) {
+    const hadPriorActivity =
+      obj.attempts > 0 ||
+      obj.status !== 'unattempted' ||
+      obj.independentPasses > 0 ||
+      obj.assistedPasses > 0;
+    const hadDemonstrated = obj.status === 'demonstrated' || obj.independentPasses > 0;
+
+    objectives[objId] = {
+      ...obj,
+      historicalAttainment: hadDemonstrated,
+      currentReadiness:
+        obj.status === 'demonstrated'
+          ? 'demonstrated'
+          : obj.status === 'learning'
+            ? 'learning'
+            : 'unattempted',
+      needsReview: false,
+      needsReviewReason: null,
+      legacyUnverified: hadPriorActivity,
+      dimensions: {
+        recognition: false,
+        understanding: false,
+        implementation: false,
+        transfer: false,
+        retention: false,
+      },
+    };
+  }
+
+  return {
+    schemaVersion: 2,
+    updatedAt: v1.updatedAt,
+    preferences: v1.preferences,
+    diagnostic: v1.diagnostic,
+    objectives,
+    labs,
+    predictions: v1.predictions,
+    quizzes,
+    // Never fabricate evidenceRecords during v1 -> v2 migration
+    evidenceRecords: [],
+    runtimeEvents: [],
+    reviewHistory: v1.reviewHistory,
+    notes: v1.notes,
   };
 }

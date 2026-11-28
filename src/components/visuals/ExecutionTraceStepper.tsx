@@ -299,19 +299,21 @@ export function ExecutionTraceStepper({
             className="btn btn-sm"
             onClick={() => setFrameIdx((i) => Math.max(0, i - 1))}
             disabled={frameIdx === 0}
-            aria-label="Previous execution line"
           >
             <ChevronLeft size={14} aria-hidden="true" />
-            <span>Step Back</span>
+            <span>
+              Step Back<span className="sr-only"> (previous execution line)</span>
+            </span>
           </button>
           <button
             type="button"
             className="btn btn-sm"
             onClick={() => setFrameIdx((i) => Math.min(scenario.frames.length - 1, i + 1))}
             disabled={frameIdx >= scenario.frames.length - 1}
-            aria-label="Next execution line"
           >
-            <span>Step Forward</span>
+            <span>
+              Step Forward<span className="sr-only"> (next execution line)</span>
+            </span>
             <ChevronRight size={14} aria-hidden="true" />
           </button>
           <button

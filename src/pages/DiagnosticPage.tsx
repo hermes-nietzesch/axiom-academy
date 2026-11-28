@@ -152,6 +152,7 @@ export function DiagnosticPage() {
         <h2 id="diag-debug-heading">Part 2: Hands-On Debugging Task</h2>
         <PythonLabWorkspace
           lab={M01_DIAGNOSTIC.debugLab}
+          mode="diagnostic"
           onGradeComplete={(res) => {
             setDebugPassed(res.allPassed);
             if (allAnswered) {

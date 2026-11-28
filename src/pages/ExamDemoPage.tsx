@@ -217,7 +217,12 @@ export function ExamDemoPage() {
           </div>
         </div>
 
-        <pre style={{ maxHeight: '340px', overflow: 'auto' }} data-testid="exam-brief-preview">
+        <pre
+          tabIndex={0}
+          aria-label="Generated exam brief Markdown preview"
+          style={{ maxHeight: '340px', overflow: 'auto' }}
+          data-testid="exam-brief-preview"
+        >
           <code>{briefMarkdown}</code>
         </pre>
       </section>

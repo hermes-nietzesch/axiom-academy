@@ -7,12 +7,12 @@ export function PortfolioPage() {
   const { state } = useProgress();
   const labs = getAllPublishedLabs();
 
-  const downloadLabPython = (labId: string, code: string) => {
+  const downloadLabPython = (filename: string, code: string) => {
     const blob = new Blob([code], { type: 'text/x-python;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${labId.toLowerCase()}.py`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -26,8 +26,9 @@ export function PortfolioPage() {
           </span>
           <h1>Portfolio &amp; Capstone Ledger</h1>
           <p style={{ margin: 0 }}>
-            AXIOM never manufactures fake certificates or badges. Only locally executed,
-            deterministically tested deliverables appear as completed artifacts.
+            AXIOM never manufactures fake certificates or badges. Verified independent passes are
+            pinned to exact tested snapshots; unverified draft edits are shown separately as
+            untested.
           </p>
         </div>
       </header>
@@ -37,7 +38,13 @@ export function PortfolioPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           {labs.map(({ lab, sourceLabel }) => {
             const lp = state.labs[lab.id];
-            const passed = Boolean(lp?.passedIndependently || lp?.passedAssisted);
+            const histPass = lp?.historicalIndependentPass ?? null;
+            const lastSnap = lp?.lastTestedSnapshot ?? null;
+            const currentCode = lp?.currentCode ?? lp?.latestCode ?? '';
+            const hasUntestedEdits = Boolean(
+              currentCode && (!lastSnap || currentCode !== lastSnap.code),
+            );
+
             return (
               <div
                 key={lab.id}
@@ -50,19 +57,37 @@ export function PortfolioPage() {
                   gap: 'var(--space-3)',
                 }}
               >
-                <div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: '0.3rem' }}>
-                    <span className="mono" style={{ fontSize: '0.78rem' }}>{lab.id}</span>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+                    <span className="mono" style={{ fontSize: '0.78rem' }}>
+                      {lab.id}
+                    </span>
                     <span className="badge">{sourceLabel}</span>
-                    {lp?.passedIndependently ? (
+                    {histPass ? (
+                      <span className="badge badge-pass">
+                        Verified Independent Pass ({histPass.variantId})
+                      </span>
+                    ) : lp?.passedIndependently ? (
                       <span className="badge badge-pass">Passed Independently</span>
                     ) : lp?.passedAssisted ? (
                       <span className="badge badge-amber">Passed Assisted</span>
                     ) : (
-                      <span className="badge">Not Yet Passed</span>
+                      <span className="badge">No Passing Snapshot</span>
+                    )}
+                    {hasUntestedEdits && (
+                      <span className="badge badge-amber">Current Code: Untested Edits</span>
                     )}
                   </div>
                   <div style={{ fontWeight: 600 }}>{lab.title}</div>
+                  <div className="mono" style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                    {histPass
+                      ? `Historical independent pass: ${histPass.timestamp.slice(0, 10)} (${histPass.variantId}, test v${histPass.testVersion})`
+                      : 'Historical independent pass: none'}
+                    {' · '}
+                    {lastSnap
+                      ? `Last tested snapshot: ${lastSnap.passedCount}/${lastSnap.totalCount} (${lastSnap.allPassed ? 'passed' : 'incomplete'}, ${lastSnap.mode}, ${lastSnap.variantId})`
+                      : 'Last tested snapshot: none'}
+                  </div>
                 </div>
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
@@ -70,14 +95,46 @@ export function PortfolioPage() {
                     <ExternalLink size={13} aria-hidden="true" />
                     <span>Open Lab</span>
                   </Link>
-                  {passed && lp?.latestCode && (
+                  {histPass?.code && (
                     <button
                       type="button"
                       className="btn btn-sm btn-primary"
-                      onClick={() => downloadLabPython(lab.id, lp.latestCode)}
+                      onClick={() =>
+                        downloadLabPython(
+                          `${lab.id.toLowerCase()}-verified-${histPass.variantId}.py`,
+                          histPass.code,
+                        )
+                      }
                     >
                       <Download size={13} aria-hidden="true" />
-                      <span>Download .py</span>
+                      <span>Download Verified Pass (.py)</span>
+                    </button>
+                  )}
+                  {!histPass?.code && lastSnap?.allPassed && lastSnap.code && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        downloadLabPython(
+                          `${lab.id.toLowerCase()}-tested-${lastSnap.variantId}.py`,
+                          lastSnap.code,
+                        )
+                      }
+                    >
+                      <Download size={13} aria-hidden="true" />
+                      <span>Download Tested Snapshot (.py)</span>
+                    </button>
+                  )}
+                  {hasUntestedEdits && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        downloadLabPython(`${lab.id.toLowerCase()}-draft-untested.py`, currentCode)
+                      }
+                    >
+                      <Download size={13} aria-hidden="true" />
+                      <span>Download Draft (Untested .py)</span>
                     </button>
                   )}
                 </div>
@@ -88,7 +145,10 @@ export function PortfolioPage() {
       </section>
 
       <section className="panel" aria-labelledby="capstone-heading">
-        <h2 id="capstone-heading" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+        <h2
+          id="capstone-heading"
+          style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}
+        >
           <FolderGit2 size={18} aria-hidden="true" />
           12-Module Cumulative Output Plan
         </h2>
@@ -104,9 +164,13 @@ export function PortfolioPage() {
             <tbody>
               {CURRICULUM_CATALOG.modules.map((m) => (
                 <tr key={m.id}>
-                  <td className="mono">{m.code} · {m.title}</td>
+                  <td className="mono">
+                    {m.code} · {m.title}
+                  </td>
                   <td>
-                    <span className={`badge ${m.status === 'not_yet_published' ? '' : 'badge-accent'}`}>
+                    <span
+                      className={`badge ${m.status === 'not_yet_published' ? '' : 'badge-accent'}`}
+                    >
                       {m.status === 'not_yet_published' ? 'Not yet published' : 'Partial (L01)'}
                     </span>
                   </td>

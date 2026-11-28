@@ -12,9 +12,50 @@ export interface CurriculumValidationResult {
   errors: string[];
 }
 
+function detectPrerequisiteCycles(modules: CurriculumCatalog['modules'], errors: string[]): void {
+  const prereqMap = new Map<string, string[]>();
+  for (const mod of modules) {
+    prereqMap.set(mod.id, mod.prerequisites);
+  }
+
+  // 0 = unvisited, 1 = visiting (on active DFS stack), 2 = visited
+  const state = new Map<string, 0 | 1 | 2>();
+  const reportedCycles = new Set<string>();
+
+  const dfs = (nodeId: string, trail: string[]): void => {
+    const currentState = state.get(nodeId) ?? 0;
+    if (currentState === 2) return;
+    if (currentState === 1) {
+      const cycleStart = trail.indexOf(nodeId);
+      const cycle = [...trail.slice(Math.max(0, cycleStart)), nodeId].join(' -> ');
+      if (!reportedCycles.has(cycle)) {
+        reportedCycles.add(cycle);
+        errors.push(`Prerequisite cycle detected in module graph: ${cycle}`);
+      }
+      return;
+    }
+
+    state.set(nodeId, 1);
+    const prereqs = prereqMap.get(nodeId) ?? [];
+    for (const prereq of prereqs) {
+      if (prereqMap.has(prereq)) {
+        dfs(prereq, [...trail, nodeId]);
+      }
+    }
+    state.set(nodeId, 2);
+  };
+
+  for (const mod of modules) {
+    if ((state.get(mod.id) ?? 0) === 0) {
+      dfs(mod.id, []);
+    }
+  }
+}
+
 /**
  * Validates the curriculum catalog, published lesson packs, and diagnostic packs
- * for schema conformance, globally unique IDs, valid cross-references, and test coverage.
+ * for schema conformance, globally unique IDs, prerequisite acyclicity,
+ * bidirectional assessmentMapping parity, objective evidenceRequirements, and HTTPS references.
  */
 export function validateCurriculum(
   rawCatalog: unknown,
@@ -59,11 +100,15 @@ export function validateCurriculum(
     }
   }
 
+  detectPrerequisiteCycles(catalog.modules, errors);
+
   const seenLessonIds = new Set<string>();
   const seenObjectiveIds = new Set<string>();
   const seenLabIds = new Set<string>();
   const seenQuizIds = new Set<string>();
   const seenRecallIds = new Set<string>();
+  const seenDiagnosticIds = new Set<string>();
+  const seenDiagnosticQuestionIds = new Set<string>();
 
   const lessons: LessonPack[] = [];
   for (const rawLesson of rawLessons) {
@@ -96,6 +141,13 @@ export function validateCurriculum(
       }
       seenObjectiveIds.add(obj.id);
       lessonObjectiveIds.add(obj.id);
+
+      const hasAnyRequirement = Object.values(obj.evidenceRequirements).some(Boolean);
+      if (!hasAnyRequirement) {
+        errors.push(
+          `Objective ${obj.id} must declare at least one true dimension in evidenceRequirements`,
+        );
+      }
     }
 
     const predOptionIds = new Set(lesson.predictionChallenge.options.map((o) => o.id));
@@ -105,33 +157,62 @@ export function validateCurriculum(
       );
     }
 
-    const lessonLabIds = new Set<string>();
+    const labById = new Map<string, LessonPack['independentExercise'][number]>();
     for (const lab of lesson.independentExercise) {
       if (seenLabIds.has(lab.id)) {
         errors.push(`Duplicate lab ID: ${lab.id}`);
       }
       seenLabIds.add(lab.id);
-      lessonLabIds.add(lab.id);
+      labById.set(lab.id, lab);
+
       for (const objId of lab.objectiveIds) {
         if (!lessonObjectiveIds.has(objId)) {
           errors.push(`Lab ${lab.id} references unknown objective ${objId}`);
         }
       }
+
+      const seenTestIds = new Set<string>();
+      for (const tc of lab.tests) {
+        if (seenTestIds.has(tc.id)) {
+          errors.push(`Duplicate test case ID ${tc.id} in lab ${lab.id}`);
+        }
+        seenTestIds.add(tc.id);
+      }
+
+      if (lab.variants) {
+        const seenVariantIds = new Set<string>(['v1']);
+        for (const variant of lab.variants) {
+          if (seenVariantIds.has(variant.variantId)) {
+            errors.push(`Duplicate variantId "${variant.variantId}" in lab ${lab.id}`);
+          }
+          seenVariantIds.add(variant.variantId);
+          const seenVariantTestIds = new Set<string>();
+          for (const tc of variant.tests) {
+            if (seenVariantTestIds.has(tc.id)) {
+              errors.push(
+                `Duplicate test case ID ${tc.id} in lab ${lab.id} variant ${variant.variantId}`,
+              );
+            }
+            seenVariantTestIds.add(tc.id);
+          }
+        }
+      }
     }
 
-    if (!lessonLabIds.has(lesson.transferChallenge.linkedLabId)) {
+    if (!labById.has(lesson.transferChallenge.linkedLabId)) {
       errors.push(
         `Lesson ${lesson.lessonId} transferChallenge.linkedLabId (${lesson.transferChallenge.linkedLabId}) does not match an independent lab`,
       );
     }
 
-    const lessonQuizIds = new Set<string>();
+    const quizById = new Map<string, LessonPack['misconceptionChecks'][number]>();
     for (const check of lesson.misconceptionChecks) {
       if (seenQuizIds.has(check.id)) {
         errors.push(`Duplicate misconceptionCheck ID: ${check.id}`);
       }
       seenQuizIds.add(check.id);
-      lessonQuizIds.add(check.id);
+      quizById.set(check.id, check);
+
       if (!lessonObjectiveIds.has(check.objectiveId)) {
         errors.push(`Misconception check ${check.id} references unknown objective ${check.objectiveId}`);
       }
@@ -139,38 +220,131 @@ export function validateCurriculum(
       if (!optIds.has(check.correctOptionId)) {
         errors.push(`Misconception check ${check.id} correctOptionId is not in options`);
       }
+
+      if (check.variants) {
+        const seenVariantIds = new Set<string>(['v1']);
+        for (const variant of check.variants) {
+          if (seenVariantIds.has(variant.variantId)) {
+            errors.push(`Duplicate variantId "${variant.variantId}" in misconceptionCheck ${check.id}`);
+          }
+          seenVariantIds.add(variant.variantId);
+          const variantOptIds = new Set(variant.options.map((o) => o.id));
+          if (!variantOptIds.has(variant.correctOptionId)) {
+            errors.push(
+              `Misconception check ${check.id} variant ${variant.variantId} correctOptionId is not in options`,
+            );
+          }
+        }
+      }
     }
 
-    const lessonRecallIds = new Set<string>();
+    const recallById = new Map<string, LessonPack['recallItems'][number]>();
     for (const item of lesson.recallItems) {
       if (seenRecallIds.has(item.id)) {
         errors.push(`Duplicate recall item ID: ${item.id}`);
       }
       seenRecallIds.add(item.id);
-      lessonRecallIds.add(item.id);
+      recallById.set(item.id, item);
+
       if (!lessonObjectiveIds.has(item.objectiveId)) {
         errors.push(`Recall item ${item.id} references unknown objective ${item.objectiveId}`);
       }
     }
 
+    // Bidirectional parity between assessmentMapping and labs/quizzes/recall items (M-5)
+    const mappingByObjective = new Map<string, LessonPack['assessmentMapping'][number]>();
     for (const mapping of lesson.assessmentMapping) {
       if (!lessonObjectiveIds.has(mapping.objectiveId)) {
         errors.push(`assessmentMapping references unknown objective ${mapping.objectiveId}`);
+        continue;
       }
+      if (mappingByObjective.has(mapping.objectiveId)) {
+        errors.push(`Duplicate assessmentMapping entry for objective ${mapping.objectiveId}`);
+        continue;
+      }
+      mappingByObjective.set(mapping.objectiveId, mapping);
+
+      const seenMappedQuizzes = new Set<string>();
       for (const qId of mapping.quizIds) {
-        if (!lessonQuizIds.has(qId)) {
+        if (seenMappedQuizzes.has(qId)) {
+          errors.push(`assessmentMapping for ${mapping.objectiveId} lists duplicate quizId ${qId}`);
+        }
+        seenMappedQuizzes.add(qId);
+        const quiz = quizById.get(qId);
+        if (!quiz) {
           errors.push(`assessmentMapping references unknown quizId ${qId}`);
+        } else if (quiz.objectiveId !== mapping.objectiveId) {
+          errors.push(
+            `assessmentMapping parity error: ${mapping.objectiveId} lists quizId ${qId}, whose objectiveId is ${quiz.objectiveId}`,
+          );
         }
       }
+
+      const seenMappedLabs = new Set<string>();
       for (const lId of mapping.labIds) {
-        if (!lessonLabIds.has(lId)) {
+        if (seenMappedLabs.has(lId)) {
+          errors.push(`assessmentMapping for ${mapping.objectiveId} lists duplicate labId ${lId}`);
+        }
+        seenMappedLabs.add(lId);
+        const lab = labById.get(lId);
+        if (!lab) {
           errors.push(`assessmentMapping references unknown labId ${lId}`);
+        } else if (!lab.objectiveIds.includes(mapping.objectiveId)) {
+          errors.push(
+            `assessmentMapping parity error: ${mapping.objectiveId} lists labId ${lId}, but ${lId}.objectiveIds does not include ${mapping.objectiveId}`,
+          );
         }
       }
+
+      const seenMappedRecalls = new Set<string>();
       for (const rId of mapping.recallIds) {
-        if (!lessonRecallIds.has(rId)) {
-          errors.push(`assessmentMapping references unknown recallId ${rId}`);
+        if (seenMappedRecalls.has(rId)) {
+          errors.push(`assessmentMapping for ${mapping.objectiveId} lists duplicate recallId ${rId}`);
         }
+        seenMappedRecalls.add(rId);
+        const recall = recallById.get(rId);
+        if (!recall) {
+          errors.push(`assessmentMapping references unknown recallId ${rId}`);
+        } else if (recall.objectiveId !== mapping.objectiveId) {
+          errors.push(
+            `assessmentMapping parity error: ${mapping.objectiveId} lists recallId ${rId}, whose objectiveId is ${recall.objectiveId}`,
+          );
+        }
+      }
+    }
+
+    for (const objId of lessonObjectiveIds) {
+      if (!mappingByObjective.has(objId)) {
+        errors.push(`Lesson ${lesson.lessonId} objective ${objId} is missing an assessmentMapping entry`);
+      }
+    }
+
+    for (const lab of lesson.independentExercise) {
+      for (const objId of lab.objectiveIds) {
+        const mapping = mappingByObjective.get(objId);
+        if (mapping && !mapping.labIds.includes(lab.id)) {
+          errors.push(
+            `assessmentMapping parity error: lab ${lab.id} targets ${objId}, but assessmentMapping for ${objId} omits ${lab.id}`,
+          );
+        }
+      }
+    }
+
+    for (const check of lesson.misconceptionChecks) {
+      const mapping = mappingByObjective.get(check.objectiveId);
+      if (mapping && !mapping.quizIds.includes(check.id)) {
+        errors.push(
+          `assessmentMapping parity error: quiz ${check.id} targets ${check.objectiveId}, but assessmentMapping for ${check.objectiveId} omits ${check.id}`,
+        );
+      }
+    }
+
+    for (const item of lesson.recallItems) {
+      const mapping = mappingByObjective.get(item.objectiveId);
+      if (mapping && !mapping.recallIds.includes(item.id)) {
+        errors.push(
+          `assessmentMapping parity error: recall ${item.id} targets ${item.objectiveId}, but assessmentMapping for ${item.objectiveId} omits ${item.id}`,
+        );
       }
     }
 
@@ -190,6 +364,11 @@ export function validateCurriculum(
       continue;
     }
     const diag: DiagnosticPack = parsed.data;
+    if (seenDiagnosticIds.has(diag.diagnosticId)) {
+      errors.push(`Duplicate diagnosticId: ${diag.diagnosticId}`);
+    }
+    seenDiagnosticIds.add(diag.diagnosticId);
+
     if (!moduleIds.has(diag.moduleId)) {
       errors.push(`Diagnostic ${diag.diagnosticId} references unknown module ${diag.moduleId}`);
     }
@@ -197,7 +376,20 @@ export function validateCurriculum(
       errors.push(`Duplicate lab ID in diagnostic: ${diag.debugLab.id}`);
     }
     seenLabIds.add(diag.debugLab.id);
+
+    const seenDiagTestIds = new Set<string>();
+    for (const tc of diag.debugLab.tests) {
+      if (seenDiagTestIds.has(tc.id)) {
+        errors.push(`Duplicate test case ID ${tc.id} in diagnostic lab ${diag.debugLab.id}`);
+      }
+      seenDiagTestIds.add(tc.id);
+    }
+
     for (const q of diag.questions) {
+      if (seenDiagnosticQuestionIds.has(q.id)) {
+        errors.push(`Duplicate diagnostic question ID: ${q.id}`);
+      }
+      seenDiagnosticQuestionIds.add(q.id);
       const optIds = new Set(q.options.map((o) => o.id));
       if (!optIds.has(q.correctOptionId)) {
         errors.push(`Diagnostic question ${q.id} correctOptionId is not in options`);
