@@ -1,0 +1,614 @@
+{
+  "moduleId": "M01",
+  "lessonId": "M01-L01",
+  "version": "0.1.0",
+  "title": "Mission 01 — Make the machine think in variables",
+  "subtitle": "How Python binds names to typed objects, why = is not ==, and how to convert untrusted score strings safely.",
+  "prerequisites": ["M01-diagnostic (recommended)"],
+  "objectives": [
+    {
+      "id": "M01.L01.OBJ1",
+      "observableSkill": "Distinguish assignment (=) from equality comparison (==) in statements and expressions."
+    },
+    {
+      "id": "M01.L01.OBJ2",
+      "observableSkill": "Inspect and differentiate core Python value types (int, float, str, bool)."
+    },
+    {
+      "id": "M01.L01.OBJ3",
+      "observableSkill": "Trace sequential variable reassignment and explain why rebinding one name leaves aliases unchanged."
+    },
+    {
+      "id": "M01.L01.OBJ4",
+      "observableSkill": "Predict exact program stdout and intermediate variable values before executing code."
+    },
+    {
+      "id": "M01.L01.OBJ5",
+      "observableSkill": "Convert numeric strings safely using .strip(), float()/int(), and ValueError handling without silent bugs."
+    }
+  ],
+  "estimateMinutes": 45,
+  "track": "core",
+  "predictionChallenge": {
+    "id": "M01-L01-PRED1",
+    "title": "Predict Before You Run: Synthetic Score Pipeline",
+    "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ3", "M01.L01.OBJ4"],
+    "prompt": "Read the 7 lines below carefully. Without running Python, predict the exact single line of stdout that will be printed.",
+    "code": "raw_score = \"85\"\ncutoff = 85\nsame_before_cast = (raw_score == cutoff)\nparsed = float(raw_score)\nfinal_score = parsed\nparsed = parsed + 5.0\nprint(same_before_cast, final_score, type(final_score).__name__)",
+    "options": [
+      {
+        "id": "opt-a",
+        "label": "True 90.0 float",
+        "outputText": "True 90.0 float"
+      },
+      {
+        "id": "opt-b",
+        "label": "False 85.0 float",
+        "outputText": "False 85.0 float"
+      },
+      {
+        "id": "opt-c",
+        "label": "False 90.0 float",
+        "outputText": "False 90.0 float"
+      },
+      {
+        "id": "opt-d",
+        "label": "False 85 int",
+        "outputText": "False 85 int"
+      }
+    ],
+    "correctOptionId": "opt-b",
+    "actualOutput": "False 85.0 float",
+    "explanation": "1) `\"85\" == 85` compares a `str` to an `int`, which is `False` (Python never auto-converts strings to numbers for `==`). 2) `float(\"85\")` produces the `float` object `85.0`, bound to `parsed`. 3) `final_score = parsed` binds `final_score` to that same `85.0` object. 4) `parsed = parsed + 5.0` creates a brand-new `90.0` object and moves the `parsed` label to it — leaving `final_score` still bound to `85.0` (type `float`)."
+  },
+  "narrativeBlocks": [
+    {
+      "id": "M01-L01-N1",
+      "sectionType": "hook",
+      "heading": "Why evaluation pipelines fail silently on line 1",
+      "paragraphs": [
+        "When you build an AI evaluation harness, raw model outputs arrive as text — strings read from JSON logs, CSV sheets, or HTTP payloads. A score might arrive as `\" 84.5 \"`, `\"85\"`, `\"N/A\"`, or `\"88%\"`. If your Python script treats text as numbers or confuses assigning a value with checking equality, the program may not even crash — it may quietly record the wrong pass/fail decision.",
+        "Before writing loops, API clients, or statistical reports, you need an exact mental model of how Python stores values in memory, what `=` vs `==` actually asks the interpreter to do, and how to turn untrusted strings into explicit types safely."
+      ]
+    },
+    {
+      "id": "M01-L01-N2",
+      "sectionType": "concept",
+      "heading": "1. Names are labels, objects hold types",
+      "paragraphs": [
+        "In many textbook metaphors, a variable is described as a 'box' that holds a value. That box metaphor breaks as soon as two names point to the same value or when you reassign a variable. In Python, **values are objects in memory**, and each object carries both its **data** and its **type** (`int`, `float`, `str`, `bool`, etc.). Variable names are **sticky labels** attached to objects.",
+        "When you run `baseline = 82.0`, Python creates a `float` object `82.0` and attaches the label `baseline` to it. If you then run `backup = baseline`, Python does not copy a box; it attaches a second label `backup` to the exact same `82.0` object. Later, if you run `baseline = baseline + 3.0`, Python computes a new `float` object `85.0` and moves the `baseline` label to `85.0`. The `backup` label stays on `82.0`."
+      ],
+      "codeSnippet": {
+        "language": "python",
+        "caption": "Inspecting object types and rebinding labels in Python 3",
+        "code": "run_count = 12            # int (exact whole number)\nmean_score = 84.5         # float (decimal / floating-point)\nmodel_tag = \"MockAlpha\"   # str (sequence of characters)\nis_baseline = True        # bool (True or False; note: subclass of int)\n\nprint(type(run_count).__name__, type(mean_score).__name__)\nprint(type(model_tag).__name__, type(is_baseline).__name__)"
+      }
+    },
+    {
+      "id": "M01-L01-N3",
+      "sectionType": "concept",
+      "heading": "2. Assignment (=) vs Equality Comparison (==)",
+      "paragraphs": [
+        "A single equals sign `=` is an **assignment statement**: it tells Python, 'evaluate the right-hand side first, then bind the name on the left-hand side to that resulting object.' Assignment produces no boolean answer — it updates the namespace.",
+        "A double equals sign `==` is a **comparison expression**: it asks Python, 'do the left and right objects have equal value?' and evaluates to a `bool` (`True` or `False`). Crucially, Python is **strongly typed**: `\"85\" == 85` is `False` because a string is not a number. By contrast, `85 == 85.0` is `True` because `int` and `float` are both numeric types representing the exact same mathematical value."
+      ],
+      "callout": {
+        "tone": "note",
+        "title": "Why Python rejects assignment inside if-conditions",
+        "body": "Writing `if score = 85:` raises a `SyntaxError` immediately in Python, protecting you from the classic C bug of accidentally overwriting a variable inside a branch condition. Use `=` to bind, and `==` to test."
+      }
+    },
+    {
+      "id": "M01-L01-N4",
+      "sectionType": "pitfall",
+      "heading": "3. Safe string-to-number conversion (and the bool() trap)",
+      "paragraphs": [
+        "Raw records from CSV files or model outputs almost always start as `str`. Calling `int(\"85\")` or `float(\" 84.5 \")` strips surrounding whitespace automatically and returns a real number — **unless** the string contains characters like `%`, commas, text (`\"N/A\"`), or is empty (`\"\"`), in which case Python raises a `ValueError`.",
+        "Even more deceptive is `bool(text)`: `bool(\"False\")` evaluates to `True`! For strings, `bool(s)` only asks 'is `s` non-empty?' — it never reads the English words inside the string. Likewise, comparing unparsed numeric strings like `\"9.5\" > \"81.0\"` performs alphabetical comparison (`'9'` comes after `'8'`), giving the wrong answer without throwing any error."
+      ],
+      "codeSnippet": {
+        "language": "python",
+        "caption": "Defensive conversion pattern with .strip() and try/except ValueError",
+        "code": "raw_text = \" 91.5 \"\ncleaned = raw_text.strip()\n\ntry:\n    score = float(cleaned)\n    valid = True\nexcept ValueError:\n    score = None\n    valid = False\n\nprint(valid, score)"
+      },
+      "callout": {
+        "tone": "caution",
+        "title": "Never silently treat invalid strings as 0.0",
+        "body": "Returning `0.0` for `\"N/A\"` contaminates evaluation averages by mixing missing measurements with genuine zero scores. Prefer `None` plus an explicit `is_valid = False` flag."
+      }
+    }
+  ],
+  "visualBlocks": [
+    {
+      "id": "M01-L01-VIS1",
+      "component": "variable_memory_visualizer",
+      "title": "Interactive Instrument 1: Python Namespace & Object Memory Model",
+      "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ3"],
+      "instructions": "Step through each scenario to watch how Python creates typed objects on the heap and moves variable name pointers during reassignment and type conversion.",
+      "defaultScenarioId": "reassignment"
+    },
+    {
+      "id": "M01-L01-VIS2",
+      "component": "execution_trace_stepper",
+      "title": "Interactive Instrument 2: Safe Score Parser Execution Tracer",
+      "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ4", "M01.L01.OBJ5"],
+      "instructions": "Select an input payload (valid float, integer string, trailing %, or 'N/A') and step line-by-line to inspect expression evaluation and live variable state transitions.",
+      "defaultScenarioId": "clean_float"
+    }
+  ],
+  "workedExample": {
+    "id": "M01-L01-WE1",
+    "title": "Worked Example: Normalizing a Synthetic Evaluation Score Record",
+    "context": "Fictional benchmark record: parse a raw score string, apply an audit adjustment, and check exact boundary match without mutating the original parsed value.",
+    "code": "model_name = \"MockModel-Alpha\"\nraw_score_str = \" 82.5 \"\nbonus_points = 2.5\npassing_cutoff = 85.0\n\nclean_text = raw_score_str.strip()\ntry:\n    parsed_score = float(clean_text)\n    is_valid = True\nexcept ValueError:\n    parsed_score = None\n    is_valid = False\n\nif is_valid:\n    final_score = parsed_score\n    final_score = round(final_score + bonus_points, 2)\n    exact_match = (final_score == passing_cutoff)\n    passed = (final_score >= passing_cutoff)\nelse:\n    final_score = None\n    exact_match = False\n    passed = False\n\nprint(model_name, parsed_score, final_score, exact_match, passed)",
+    "expectedOutput": "MockModel-Alpha 82.5 85.0 True True",
+    "lineExplanations": [
+      {
+        "lines": "1–4",
+        "codeExcerpt": "model_name = \"MockModel-Alpha\" ... passing_cutoff = 85.0",
+        "explanation": "Binds four initial labels: a `str` (`model_name`), an untrusted `str` with spaces (`raw_score_str`), and two `float` values (`bonus_points`, `passing_cutoff`)."
+      },
+      {
+        "lines": "6–12",
+        "codeExcerpt": "clean_text = raw_score_str.strip() ... except ValueError:",
+        "explanation": "Strips whitespace first, then attempts `float(clean_text)`. If `clean_text` were `\"88%\"` or `\"N/A\"`, execution jumps to `except ValueError`, setting `parsed_score = None` and `is_valid = False` instead of crashing."
+      },
+      {
+        "lines": "14–18",
+        "codeExcerpt": "final_score = parsed_score; final_score = round(...)",
+        "explanation": "Initializes `final_score` from `parsed_score` (`82.5`), then rebinds `final_score` to `85.0` while keeping `parsed_score` preserved at `82.5` for auditability."
+      },
+      {
+        "lines": "17–18",
+        "codeExcerpt": "exact_match = (final_score == passing_cutoff)",
+        "explanation": "Uses `==` (comparison) to produce a `bool` (`True`), and `=` (assignment) to bind that `bool` to `exact_match`."
+      }
+    ]
+  },
+  "guidedPractice": [
+    {
+      "id": "M01-L01-GP1",
+      "title": "Guided Practice: Non-Clinical Parcel Weight Check",
+      "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ5"],
+      "instructions": "Before tackling the independent coding labs, inspect this partially completed warehouse parcel weight normalizer. Fill in the three mental checkpoints below, then compare against the reference completion.",
+      "incompleteCode": "raw_weight = \" 14.5 \"\nmax_limit = 15.0\n\n# 1. Strip whitespace and convert raw_weight safely to float\nweight_kg = ___\n\n# 2. Compute exact_limit using == (NOT =)\nexact_limit = ___\n\n# 3. Check if weight_kg is strictly within limit\nover_limit = weight_kg > max_limit",
+      "checkpoints": [
+        "Checkpoint 1: How do you trim spaces and convert `raw_weight` to a `float`?",
+        "Checkpoint 2: Which operator tests whether `weight_kg` equals `max_limit` without reassigning `weight_kg`?",
+        "Checkpoint 3: What Python type does `over_limit` hold when `weight_kg` is `14.5`?"
+      ],
+      "completedReference": "raw_weight = \" 14.5 \"\nmax_limit = 15.0\n\nweight_kg = float(raw_weight.strip())\nexact_limit = (weight_kg == max_limit)\nover_limit = weight_kg > max_limit\n# exact_limit is False (bool), over_limit is False (bool)",
+      "explanation": "Calling `float(raw_weight.strip())` produces `14.5` (`float`). Using `==` compares `14.5 == 15.0` and evaluates to `False` (`bool`). Both `exact_limit` and `over_limit` are `bool` objects."
+    }
+  ],
+  "independentExercise": [
+    {
+      "id": "M01-L01-lab1",
+      "title": "Lab 1: Synthetic Evaluation Score Record Parser",
+      "environment": "browser",
+      "estimatedMinutes": 12,
+      "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ3", "M01.L01.OBJ5"],
+      "contextLabel": "Fictional Evaluation Score Records · Independent Lab",
+      "prompt": "Implement `evaluate_score_record(model_name, raw_score_str, bonus_points, passing_cutoff)` to safely parse a fictional benchmark record, apply bonus points via variable reassignment, and report exact cutoff matches and pass status.",
+      "requirements": [
+        "Convert `raw_score_str` safely: strip surrounding whitespace (`str(raw_score_str).strip()`) and convert with `float(...)` inside `try ... except (ValueError, TypeError)`.",
+        "Reject non-finite values or empty strings: if conversion fails, return `{\"model\": str(model_name), \"parsed_score\": None, \"final_score\": None, \"is_valid\": False, \"exact_cutoff_match\": False, \"passed\": False}`.",
+        "When valid: keep `parsed_score` as the original `float` (rounded to 2 decimals or exact parsed float), compute `final_score = round(parsed_score + float(bonus_points), 2)`.",
+        "Compute `exact_cutoff_match` as a `bool` using `==` against `float(passing_cutoff)`, and `passed` as `final_score >= float(passing_cutoff)`.",
+        "Return a dictionary with exact keys: `model`, `parsed_score`, `final_score`, `is_valid`, `exact_cutoff_match`, `passed`."
+      ],
+      "starterCode": "def evaluate_score_record(model_name, raw_score_str, bonus_points, passing_cutoff):\n    \"\"\"Parse a raw synthetic evaluation score string and compute final pass status.\"\"\"\n    # TODO: Safely parse raw_score_str into parsed_score (float) or handle ValueError\n    # TODO: Trace reassignment from parsed_score to final_score = round(parsed_score + bonus_points, 2)\n    # TODO: Distinguish = (assignment) from == (exact_cutoff_match)\n    return {\n        \"model\": str(model_name),\n        \"parsed_score\": None,\n        \"final_score\": None,\n        \"is_valid\": False,\n        \"exact_cutoff_match\": False,\n        \"passed\": False,\n    }\n\n# Quick smoke check (edit or run tests to verify all edge cases)\nprint(evaluate_score_record(\"MockModel-Alpha\", \" 82.5 \", 2.5, 85.0))\n",
+      "solutionCode": "import math\n\ndef evaluate_score_record(model_name, raw_score_str, bonus_points, passing_cutoff):\n    \"\"\"Parse a raw synthetic evaluation score string and compute final pass status.\"\"\"\n    try:\n        cleaned = str(raw_score_str).strip()\n        if not cleaned:\n            raise ValueError(\"empty score string\")\n        parsed_score = float(cleaned)\n        if not math.isfinite(parsed_score):\n            raise ValueError(\"non-finite score\")\n    except (ValueError, TypeError):\n        return {\n            \"model\": str(model_name),\n            \"parsed_score\": None,\n            \"final_score\": None,\n            \"is_valid\": False,\n            \"exact_cutoff_match\": False,\n            \"passed\": False,\n        }\n\n    cutoff = float(passing_cutoff)\n    final_score = parsed_score\n    final_score = round(final_score + float(bonus_points), 2)\n    exact_cutoff_match = (final_score == cutoff)\n    passed = (final_score >= cutoff)\n\n    return {\n        \"model\": str(model_name),\n        \"parsed_score\": parsed_score,\n        \"final_score\": final_score,\n        \"is_valid\": True,\n        \"exact_cutoff_match\": exact_cutoff_match,\n        \"passed\": passed,\n    }\n\nprint(evaluate_score_record(\"MockModel-Alpha\", \" 82.5 \", 2.5, 85.0))\n",
+      "solutionExplanation": "The parser trims whitespace, catches `ValueError` and `TypeError`, guards against `nan`/`inf` with `math.isfinite`, preserves `parsed_score`, rebinds `final_score` after adding `bonus_points`, and separates `=` assignment from `==` equality comparison.",
+      "commonErrors": [
+        {
+          "symptom": "`parsed_score` mutates or equals `final_score`",
+          "cause": "Overwriting `parsed_score` directly instead of introducing `final_score`.",
+          "fix": "Assign `final_score = parsed_score` and then reassign `final_score = round(final_score + float(bonus_points), 2)`."
+        },
+        {
+          "symptom": "`ValueError` crash on `\"88%\"` or `\"N/A\"`",
+          "cause": "Calling `float(raw_score_str)` outside a `try/except ValueError` block.",
+          "fix": "Wrap `float(...)` inside `try ... except (ValueError, TypeError)` and return the invalid record dictionary."
+        },
+        {
+          "symptom": "`float('nan')` passes `float()` without raising ValueError",
+          "cause": "Python accepts `'nan'` and `'inf'` as special floats.",
+          "fix": "Check `math.isfinite(parsed_score)` after parsing."
+        }
+      ],
+      "hintLadder": [
+        "Hint 1 (Structure): Use `cleaned = str(raw_score_str).strip()` inside `try:` and parse `parsed_score = float(cleaned)`. In `except (ValueError, TypeError):`, return the invalid dictionary with `None` scores and `False` booleans.",
+        "Hint 2 (Reassignment): Once `parsed_score` is a valid `float`, initialize `final_score = parsed_score`, then reassign `final_score = round(final_score + float(bonus_points), 2)`.",
+        "Hint 3 (Comparison): Set `exact_cutoff_match = (final_score == float(passing_cutoff))` and `passed = (final_score >= float(passing_cutoff))`. Also check `math.isfinite(parsed_score)` for `'nan'`/`'inf'` edge cases."
+      ],
+      "resourceLimits": {
+        "timeoutMs": 5000,
+        "maxOutputChars": 16384
+      },
+      "expectedOutputs": [
+        "{'model': 'MockModel-Alpha', 'parsed_score': 82.5, 'final_score': 85.0, 'is_valid': True, 'exact_cutoff_match': True, 'passed': True}"
+      ],
+      "tests": [
+        {
+          "id": "lab1-t1",
+          "label": "Valid float string with whitespace reaches exact cutoff",
+          "code": "res = evaluate_score_record(\"MockModel-Alpha\", \" 82.5 \", 2.5, 85.0)\nassert res == {\"model\": \"MockModel-Alpha\", \"parsed_score\": 82.5, \"final_score\": 85.0, \"is_valid\": True, \"exact_cutoff_match\": True, \"passed\": True}, f\"Unexpected result: {res}\"\nassert type(res[\"parsed_score\"]) is float\nassert type(res[\"exact_cutoff_match\"]) is bool",
+          "hintOnFail": "Trim spaces with .strip(), parse to float, add bonus_points, and check exact_cutoff_match with ==."
+        },
+        {
+          "id": "lab1-t2",
+          "label": "Integer string parses to float and passes above cutoff",
+          "code": "res = evaluate_score_record(\"MockModel-Beta\", \"88\", 1.5, 85)\nassert res == {\"model\": \"MockModel-Beta\", \"parsed_score\": 88.0, \"final_score\": 89.5, \"is_valid\": True, \"exact_cutoff_match\": False, \"passed\": True}, f\"Unexpected result: {res}\"",
+          "hintOnFail": "Convert raw_score_str with float(...) so integer strings like '88' become 88.0."
+        },
+        {
+          "id": "lab1-t3",
+          "label": "Valid score below cutoff returns passed=False",
+          "code": "res = evaluate_score_record(\"MockModel-Gamma\", \"78.0\", 1.0, 85.0)\nassert res == {\"model\": \"MockModel-Gamma\", \"parsed_score\": 78.0, \"final_score\": 79.0, \"is_valid\": True, \"exact_cutoff_match\": False, \"passed\": False}, f\"Unexpected result: {res}\"",
+          "hintOnFail": "Check that passed is final_score >= float(passing_cutoff)."
+        },
+        {
+          "id": "lab1-t4",
+          "label": "Malformed percent string ('88%') fails safely without crashing",
+          "code": "res = evaluate_score_record(\"MockModel-Delta\", \"88%\", 0.0, 85.0)\nassert res == {\"model\": \"MockModel-Delta\", \"parsed_score\": None, \"final_score\": None, \"is_valid\": False, \"exact_cutoff_match\": False, \"passed\": False}, f\"Unexpected result: {res}\"",
+          "hintOnFail": "Catch ValueError from float('88%') and return is_valid=False with None scores."
+        },
+        {
+          "id": "lab1-t5",
+          "label": "Blank or 'N/A' input returns invalid record",
+          "code": "for bad in (\"\", \"   \", \"N/A\", None):\n    res = evaluate_score_record(\"MockModel-Epsilon\", bad, 0.0, 85.0)\n    assert res[\"is_valid\"] is False and res[\"parsed_score\"] is None and res[\"passed\"] is False, f\"Failed on {bad!r}: {res}\"",
+          "hintOnFail": "Handle empty strings, 'N/A', and None inside try/except (ValueError, TypeError)."
+        },
+        {
+          "id": "lab1-t6",
+          "label": "Rejects non-finite string ('nan') safely",
+          "code": "res = evaluate_score_record(\"MockModel-Zeta\", \"nan\", 0.0, 85.0)\nassert res[\"is_valid\"] is False and res[\"passed\"] is False, f\"'nan' should be rejected: {res}\"",
+          "hintOnFail": "Use math.isfinite(parsed_score) so 'nan' or 'inf' is treated as invalid."
+        }
+      ]
+    },
+    {
+      "id": "M01-L01-lab2",
+      "title": "Lab 2 (Transfer): Parcel Dispatch Weight Normalizer",
+      "environment": "browser",
+      "estimatedMinutes": 10,
+      "objectiveIds": ["M01.L01.OBJ1", "M01.L01.OBJ2", "M01.L01.OBJ3", "M01.L01.OBJ5"],
+      "contextLabel": "Non-Clinical Transfer Task · Warehouse Logistics",
+      "prompt": "Transfer the exact same variable-binding, type-conversion, and equality principles to a non-clinical domain: implement `prepare_parcel_label(parcel_id, raw_gross_kg, tare_kg, max_weight_kg)` for an automated shipping scale.",
+      "requirements": [
+        "Safely parse `raw_gross_kg` to a finite `float` (stripping whitespace). If parsing fails or `net_kg <= 0`, return `gross_kg=None` (or parsed gross if numeric, wait: if unparseable `gross_kg=None`), `net_kg=None`, `at_exact_limit=False`, `within_limit=False`, `status=\"INVALID_WEIGHT\"`.",
+        "Specifically: when `raw_gross_kg` parses to a valid finite float `gross_kg`, compute `net_kg = round(gross_kg - float(tare_kg), 2)`. If `net_kg <= 0`, return `{\"parcel_id\": str(parcel_id), \"gross_kg\": gross_kg, \"net_kg\": None, \"at_exact_limit\": False, \"within_limit\": False, \"status\": \"INVALID_WEIGHT\"}`.",
+        "When `net_kg > 0`: compute `at_exact_limit = (net_kg == float(max_weight_kg))` and `within_limit = (net_kg <= float(max_weight_kg))`.",
+        "Set `status = \"READY\"` if `within_limit` is `True`, otherwise `status = \"OVERWEIGHT\"`.",
+        "Return dictionary with exact keys: `parcel_id`, `gross_kg`, `net_kg`, `at_exact_limit`, `within_limit`, `status`."
+      ],
+      "starterCode": "def prepare_parcel_label(parcel_id, raw_gross_kg, tare_kg, max_weight_kg):\n    \"\"\"Normalize gross scale reading, subtract container tare, and classify parcel.\"\"\"\n    # TODO: Parse raw_gross_kg safely, compute net_kg, check exact limit vs within limit\n    return {\n        \"parcel_id\": str(parcel_id),\n        \"gross_kg\": None,\n        \"net_kg\": None,\n        \"at_exact_limit\": False,\n        \"within_limit\": False,\n        \"status\": \"INVALID_WEIGHT\",\n    }\n\nprint(prepare_parcel_label(\"PKG-104\", \" 15.5 \", 0.5, 15.0))\n",
+      "solutionCode": "import math\n\ndef prepare_parcel_label(parcel_id, raw_gross_kg, tare_kg, max_weight_kg):\n    \"\"\"Normalize gross scale reading, subtract container tare, and classify parcel.\"\"\"\n    try:\n        cleaned = str(raw_gross_kg).strip()\n        if not cleaned:\n            raise ValueError(\"blank weight\")\n        gross_kg = float(cleaned)\n        if not math.isfinite(gross_kg):\n            raise ValueError(\"non-finite weight\")\n    except (ValueError, TypeError):\n        return {\n            \"parcel_id\": str(parcel_id),\n            \"gross_kg\": None,\n            \"net_kg\": None,\n            \"at_exact_limit\": False,\n            \"within_limit\": False,\n            \"status\": \"INVALID_WEIGHT\",\n        }\n\n    net_kg = round(gross_kg - float(tare_kg), 2)\n    if net_kg <= 0:\n        return {\n            \"parcel_id\": str(parcel_id),\n            \"gross_kg\": gross_kg,\n            \"net_kg\": None,\n            \"at_exact_limit\": False,\n            \"within_limit\": False,\n            \"status\": \"INVALID_WEIGHT\",\n        }\n\n    limit = float(max_weight_kg)\n    at_exact_limit = (net_kg == limit)\n    within_limit = (net_kg <= limit)\n    status = \"READY\" if within_limit else \"OVERWEIGHT\"\n\n    return {\n        \"parcel_id\": str(parcel_id),\n        \"gross_kg\": gross_kg,\n        \"net_kg\": net_kg,\n        \"at_exact_limit\": at_exact_limit,\n        \"within_limit\": within_limit,\n        \"status\": status,\n    }\n\nprint(prepare_parcel_label(\"PKG-104\", \" 15.5 \", 0.5, 15.0))\n",
+      "solutionExplanation": "Separates scale-text parsing from weight validation, guards against zero or negative net weight after tare subtraction, and uses explicit float comparisons (`==` and `<=`) to emit clean status strings.",
+      "commonErrors": [
+        {
+          "symptom": "Floating-point rounding error causes `15.5 - 0.5 == 15.0` or `12.3 - 0.3` mismatch",
+          "cause": "Binary floats can produce `12.000000000000002` without `round(..., 2)`.",
+          "fix": "Use `net_kg = round(gross_kg - float(tare_kg), 2)` before comparing."
+        },
+        {
+          "symptom": "Overweight parcel marked READY",
+          "cause": "Comparing `gross_kg` or inverting `<=`.",
+          "fix": "Compare `net_kg <= float(max_weight_kg)` after subtracting `tare_kg`."
+        }
+      ],
+      "hintLadder": [
+        "Hint 1: Parse `raw_gross_kg` with `str(raw_gross_kg).strip()` and `float(...)` inside `try/except`, checking `math.isfinite(gross_kg)`.",
+        "Hint 2: Compute `net_kg = round(gross_kg - float(tare_kg), 2)`. If `net_kg <= 0`, return `status=\"INVALID_WEIGHT\"` with `net_kg=None`.",
+        "Hint 3: Set `at_exact_limit = (net_kg == float(max_weight_kg))`, `within_limit = (net_kg <= float(max_weight_kg))`, and `status = \"READY\" if within_limit else \"OVERWEIGHT\"`."
+      ],
+      "resourceLimits": {
+        "timeoutMs": 5000,
+        "maxOutputChars": 16384
+      },
+      "expectedOutputs": [
+        "{'parcel_id': 'PKG-104', 'gross_kg': 15.5, 'net_kg': 15.0, 'at_exact_limit': True, 'within_limit': True, 'status': 'READY'}"
+      ],
+      "tests": [
+        {
+          "id": "lab2-t1",
+          "label": "Exact net weight boundary returns READY and at_exact_limit=True",
+          "code": "res = prepare_parcel_label(\"PKG-104\", \" 15.5 \", 0.5, 15.0)\nassert res == {\"parcel_id\": \"PKG-104\", \"gross_kg\": 15.5, \"net_kg\": 15.0, \"at_exact_limit\": True, \"within_limit\": True, \"status\": \"READY\"}, f\"Got {res}\"",
+          "hintOnFail": "Subtract tare_kg from gross_kg, round to 2 decimals, and check at_exact_limit with ==."
+        },
+        {
+          "id": "lab2-t2",
+          "label": "Under limit parcel returns READY and at_exact_limit=False",
+          "code": "res = prepare_parcel_label(\"PKG-105\", \"10.25\", 0.25, 15)\nassert res == {\"parcel_id\": \"PKG-105\", \"gross_kg\": 10.25, \"net_kg\": 10.0, \"at_exact_limit\": False, \"within_limit\": True, \"status\": \"READY\"}, f\"Got {res}\"",
+          "hintOnFail": "Ensure max_weight_kg integer 15 compares cleanly with float 10.0."
+        },
+        {
+          "id": "lab2-t3",
+          "label": "Overweight parcel returns OVERWEIGHT and within_limit=False",
+          "code": "res = prepare_parcel_label(\"PKG-106\", \"18.0\", 0.5, 15.0)\nassert res == {\"parcel_id\": \"PKG-106\", \"gross_kg\": 18.0, \"net_kg\": 17.5, \"at_exact_limit\": False, \"within_limit\": False, \"status\": \"OVERWEIGHT\"}, f\"Got {res}\"",
+          "hintOnFail": "When net_kg > max_weight_kg, within_limit must be False and status must be 'OVERWEIGHT'."
+        },
+        {
+          "id": "lab2-t4",
+          "label": "Non-numeric unit suffix ('12kg') returns INVALID_WEIGHT",
+          "code": "res = prepare_parcel_label(\"PKG-107\", \"12kg\", 0.5, 15.0)\nassert res == {\"parcel_id\": \"PKG-107\", \"gross_kg\": None, \"net_kg\": None, \"at_exact_limit\": False, \"within_limit\": False, \"status\": \"INVALID_WEIGHT\"}, f\"Got {res}\"",
+          "hintOnFail": "Catch ValueError from float('12kg') and return status='INVALID_WEIGHT'."
+        },
+        {
+          "id": "lab2-t5",
+          "label": "Negative or zero net weight after tare returns INVALID_WEIGHT",
+          "code": "res = prepare_parcel_label(\"PKG-108\", \"0.4\", 0.5, 15.0)\nassert res == {\"parcel_id\": \"PKG-108\", \"gross_kg\": 0.4, \"net_kg\": None, \"at_exact_limit\": False, \"within_limit\": False, \"status\": \"INVALID_WEIGHT\"}, f\"Got {res}\"",
+          "hintOnFail": "Check if net_kg <= 0 after subtracting tare_kg and return status='INVALID_WEIGHT' with net_kg=None."
+        }
+      ]
+    }
+  ],
+  "misconceptionChecks": [
+    {
+      "id": "M01-L01-Q1",
+      "objectiveId": "M01.L01.OBJ1",
+      "question": "Which statement accurately describes the difference between `x = 10` and `x == 10` in Python 3?",
+      "options": [
+        {
+          "id": "a",
+          "text": "Both return a boolean, but `=` also prints the value."
+        },
+        {
+          "id": "b",
+          "text": "`x = 10` binds the name `x` to `10` (statement); `x == 10` tests value equality and returns a `bool` (expression)."
+        },
+        {
+          "id": "c",
+          "text": "`x == 10` creates a permanent alias while `x = 10` copies the object."
+        }
+      ],
+      "correctOptionId": "b",
+      "explanation": "`=` performs name binding (assignment) and produces no value; `==` evaluates whether two objects are equal and returns `True` or `False`."
+    },
+    {
+      "id": "M01-L01-Q2",
+      "objectiveId": "M01.L01.OBJ2",
+      "question": "What does `type(10 / 2).__name__` return in Python 3?",
+      "codeSnippet": "ratio = 10 / 2\nprint(type(ratio).__name__)",
+      "options": [
+        {
+          "id": "a",
+          "text": "int"
+        },
+        {
+          "id": "b",
+          "text": "float"
+        },
+        {
+          "id": "c",
+          "text": "str"
+        }
+      ],
+      "correctOptionId": "b",
+      "explanation": "True division (`/`) in Python 3 always produces a `float` (`5.0`), even when both operands are integers that divide evenly. Floor division (`//`) yields an `int`."
+    },
+    {
+      "id": "M01-L01-Q3",
+      "objectiveId": "M01.L01.OBJ3",
+      "question": "After running the snippet below, what is the value of `snapshot`?",
+      "codeSnippet": "score = 60\nsnapshot = score\nscore = score + 15",
+      "options": [
+        {
+          "id": "a",
+          "text": "75"
+        },
+        {
+          "id": "b",
+          "text": "60"
+        },
+        {
+          "id": "c",
+          "text": "None"
+        }
+      ],
+      "correctOptionId": "b",
+      "explanation": "Reassigning `score = score + 15` binds the label `score` to a new `75` object. `snapshot` remains bound to the original `60` object."
+    },
+    {
+      "id": "M01-L01-Q4",
+      "objectiveId": "M01.L01.OBJ4",
+      "question": "What does this snippet output?",
+      "codeSnippet": "a = \"9\"\nb = \"81\"\nprint(a > b, int(a) > int(b))",
+      "options": [
+        {
+          "id": "a",
+          "text": "False False"
+        },
+        {
+          "id": "b",
+          "text": "True False"
+        },
+        {
+          "id": "c",
+          "text": "True True"
+        }
+      ],
+      "correctOptionId": "b",
+      "explanation": "`\"9\" > \"81\"` compares strings lexicographically (`'9' > '8'` -> `True`), whereas `int(\"9\") > int(\"81\")` compares numbers (`9 > 81` -> `False`)."
+    },
+    {
+      "id": "M01-L01-Q5",
+      "objectiveId": "M01.L01.OBJ5",
+      "question": "Why is `bool(raw_flag)` unsafe when parsing `raw_flag = \"False\"` from a CSV file?",
+      "options": [
+        {
+          "id": "a",
+          "text": "`bool()` raises a `ValueError` on capitalized strings."
+        },
+        {
+          "id": "b",
+          "text": "Any non-empty string has `bool(s) == True`, so `bool(\"False\")` silently evaluates to `True`."
+        },
+        {
+          "id": "c",
+          "text": "`bool()` strips quotes and returns the string `'False'`."
+        }
+      ],
+      "correctOptionId": "b",
+      "explanation": "`bool(s)` tests string non-emptiness, not textual meaning. Compare `s.strip().lower() == \"true\"` explicitly instead."
+    }
+  ],
+  "recallItems": [
+    {
+      "id": "M01-L01-REC1",
+      "moduleId": "M01",
+      "lessonId": "M01-L01",
+      "objectiveId": "M01.L01.OBJ1",
+      "prompt": "State what `=` and `==` do in Python, and explain what happens if you write `if score = 85:`.",
+      "answer": "`=` binds a variable name to an object (assignment statement). `==` compares two values and yields a `bool` (`True`/`False`). Writing `if score = 85:` raises a `SyntaxError` in Python.",
+      "whyItMatters": "Prevents accidental state mutations inside conditionals and clarifies statements vs expressions."
+    },
+    {
+      "id": "M01-L01-REC2",
+      "moduleId": "M01",
+      "lessonId": "M01-L01",
+      "objectiveId": "M01.L01.OBJ2",
+      "prompt": "What does `\"85\" == 85` evaluate to, and what about `85 == 85.0`?",
+      "answer": "`\"85\" == 85` is `False` (`str` vs `int` are never equal). `85 == 85.0` is `True` because `int` and `float` represent the same numeric value.",
+      "whyItMatters": "Unparsed string payloads silently fail equality checks unless explicitly converted first."
+    },
+    {
+      "id": "M01-L01-REC3",
+      "moduleId": "M01",
+      "lessonId": "M01-L01",
+      "objectiveId": "M01.L01.OBJ3",
+      "prompt": "If `x = 10`, `y = x`, and then `x = 25`, what is `y` and why?",
+      "codeSnippet": "x = 10\ny = x\nx = 25",
+      "answer": "`y` is still `10`. `y = x` attaches `y` to the `10` object; reassigning `x = 25` moves only the `x` label to a new `25` object.",
+      "whyItMatters": "Essential for tracing baseline vs updated scores without assuming linked boxes."
+    },
+    {
+      "id": "M01-L01-REC4",
+      "moduleId": "M01",
+      "lessonId": "M01-L01",
+      "objectiveId": "M01.L01.OBJ4",
+      "prompt": "What does `print(\"9.5\" > \"81.0\", float(\"9.5\") > float(\"81.0\"))` output?",
+      "answer": "`True False`. Strings compare character-by-character (`'9' > '8'`), whereas floats compare numerically (`9.5 < 81.0`).",
+      "whyItMatters": "Catches silent ordering bugs when sorting unparsed evaluation metrics."
+    },
+    {
+      "id": "M01-L01-REC5",
+      "moduleId": "M01",
+      "lessonId": "M01-L01",
+      "objectiveId": "M01.L01.OBJ5",
+      "prompt": "Write the safe pattern to convert an untrusted string `raw` into a finite `float` without crashing on `\"N/A\"` or accepting `\"nan\"`.",
+      "answer": "Strip whitespace, convert inside `try/except (ValueError, TypeError)`, and verify `math.isfinite(val)` before returning `val`; return `None` when invalid.",
+      "whyItMatters": "Prevents pipeline crashes on dirty logs and prevents `nan` or fake `0.0` values from poisoning metrics."
+    }
+  ],
+  "transferChallenge": {
+    "id": "M01-L01-TR1",
+    "title": "Transfer Challenge: Apply Safe Parsing Outside AI Evals",
+    "scenario": "A logistics warehouse receives raw gross scale readings (`\" 15.5 \"`, `\"12kg\"`, `\"0.4\"`) and must subtract container tare weight before checking shipping limits.",
+    "deliverablePrompt": "Complete Lab 2 (`prepare_parcel_label`) independently without hints or solution reveal so all 5 deterministic tests pass.",
+    "linkedLabId": "M01-L01-lab2",
+    "successCriteria": [
+      "Whitespace-padded numeric strings convert cleanly to float.",
+      "Exact weight boundaries match `at_exact_limit = True` via `==`.",
+      "Invalid strings and non-positive net weights return `INVALID_WEIGHT` cleanly."
+    ]
+  },
+  "summary": {
+    "keyTakeaways": [
+      "Variables in Python are labels attached to typed objects (`int`, `float`, `str`, `bool`), not boxes holding raw bytes.",
+      "Reassigning a name moves that label to a new object; other names still pointing to the old object keep their original values.",
+      "`=` binds a name; `==` compares equality and returns a `bool`.",
+      "Strings do not auto-convert to numbers in comparisons (`\"85\" == 85` is `False`, `\"9\" > \"81\"` is `True`).",
+      "Always parse untrusted text with `.strip()`, `try/except ValueError`, and `math.isfinite()` instead of trusting `bool()` or silent defaults."
+    ],
+    "quickReference": [
+      {
+        "syntax": "name = expr",
+        "meaning": "Bind label `name` to object produced by `expr`",
+        "example": "final_score = round(82.5 + 2.5, 2)"
+      },
+      {
+        "syntax": "a == b",
+        "meaning": "Evaluate equality (`bool`), never mutates `a` or `b`",
+        "example": "exact = (final_score == 85.0)"
+      },
+      {
+        "syntax": "type(x).__name__",
+        "meaning": "Inspect runtime type name of object bound to `x`",
+        "example": "type(\"85\").__name__  # 'str'"
+      },
+      {
+        "syntax": "float(s.strip())",
+        "meaning": "Trim whitespace and parse float (raises ValueError if invalid)",
+        "example": "float(\" 84.5 \".strip())  # 84.5"
+      },
+      {
+        "syntax": "math.isfinite(x)",
+        "meaning": "Reject special floats `nan` and `inf`",
+        "example": "math.isfinite(float(\"nan\"))  # False"
+      }
+    ]
+  },
+  "references": [
+    {
+      "title": "Python 3 Tutorial — An Informal Introduction to Python (Numbers, Text)",
+      "url": "https://docs.python.org/3/tutorial/introduction.html",
+      "accessDate": "2026-11-27",
+      "licenseNotes": "PSF License (Python Software Foundation official documentation)"
+    },
+    {
+      "title": "Python 3 Standard Library — Built-in Types (int, float, str, bool, comparisons)",
+      "url": "https://docs.python.org/3/library/stdtypes.html",
+      "accessDate": "2026-11-27",
+      "licenseNotes": "PSF License (Python Software Foundation official documentation)"
+    },
+    {
+      "title": "Python 3 Language Reference — Execution Model & Assignments",
+      "url": "https://docs.python.org/3/reference/simple_stmts.html#assignment-statements",
+      "accessDate": "2026-11-27",
+      "licenseNotes": "PSF License (Python Software Foundation official documentation)"
+    },
+    {
+      "title": "Pyodide Documentation — WebAssembly Constraints",
+      "url": "https://pyodide.org/en/stable/usage/wasm-constraints.html",
+      "accessDate": "2026-11-27",
+      "licenseNotes": "MPL-2.0 (Pyodide official documentation)"
+    }
+  ],
+  "assessmentMapping": [
+    {
+      "objectiveId": "M01.L01.OBJ1",
+      "quizIds": ["M01-L01-Q1"],
+      "labIds": ["M01-L01-lab1", "M01-L01-lab2"],
+      "recallIds": ["M01-L01-REC1"]
+    },
+    {
+      "objectiveId": "M01.L01.OBJ2",
+      "quizIds": ["M01-L01-Q2"],
+      "labIds": ["M01-L01-lab1", "M01-L01-lab2"],
+      "recallIds": ["M01-L01-REC2"]
+    },
+    {
+      "objectiveId": "M01.L01.OBJ3",
+      "quizIds": ["M01-L01-Q3"],
+      "labIds": ["M01-L01-lab1", "M01-L01-lab2"],
+      "recallIds": ["M01-L01-REC3"]
+    },
+    {
+      "objectiveId": "M01.L01.OBJ4",
+      "quizIds": ["M01-L01-Q4"],
+      "labIds": ["M01-L01-lab1"],
+      "recallIds": ["M01-L01-REC4"]
+    },
+    {
+      "objectiveId": "M01.L01.OBJ5",
+      "quizIds": ["M01-L01-Q5"],
+      "labIds": ["M01-L01-lab1", "M01-L01-lab2"],
+      "recallIds": ["M01-L01-REC5"]
+    }
+  ],
+  "reviewIntervalsDays": [1, 3, 7, 14, 30],
+  "reviewerStatus": "pending_independent_review"
+}

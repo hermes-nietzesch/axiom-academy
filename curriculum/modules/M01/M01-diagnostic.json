@@ -1,0 +1,161 @@
+{
+  "diagnosticId": "M01-diagnostic",
+  "moduleId": "M01",
+  "version": "0.1.0",
+  "title": "M01 Baseline Diagnostic — Tracing, Types & Debugging",
+  "summary": "A short formative check before Lesson 01. Predict outputs by hand and repair one broken evaluation-score helper. Results guide your study pace; nothing is locked behind a gate.",
+  "estimateMinutes": 10,
+  "questions": [
+    {
+      "id": "M01-DIAG-Q1",
+      "objectiveTag": "M01.L01.OBJ3",
+      "prompt": "Trace the variable bindings line by line. What does this snippet print?",
+      "codeSnippet": "score_a = 72\nscore_b = score_a\nscore_a = score_a + 8\nprint(score_a, score_b)",
+      "options": [
+        {
+          "id": "a",
+          "text": "80 80"
+        },
+        {
+          "id": "b",
+          "text": "80 72"
+        },
+        {
+          "id": "c",
+          "text": "72 80"
+        },
+        {
+          "id": "d",
+          "text": "TypeError because score_b points to score_a"
+        }
+      ],
+      "correctOptionId": "b",
+      "explanation": "In Python, `score_b = score_a` binds the name `score_b` to the integer object `72`, not to the variable name `score_a`. Reassigning `score_a = score_a + 8` creates a new integer `80` and rebinds `score_a` to it, leaving `score_b` bound to `72`."
+    },
+    {
+      "id": "M01-DIAG-Q2",
+      "objectiveTag": "M01.L01.OBJ1",
+      "prompt": "What are the values and Python types of `is_exact` and `raw_label` after these four lines execute?",
+      "codeSnippet": "raw_label = \"85\"\nthreshold = 85\nis_exact = (raw_label == threshold)\nprint(is_exact, type(raw_label).__name__)",
+      "options": [
+        {
+          "id": "a",
+          "text": "True str"
+        },
+        {
+          "id": "b",
+          "text": "False int"
+        },
+        {
+          "id": "c",
+          "text": "False str"
+        },
+        {
+          "id": "d",
+          "text": "True int"
+        }
+      ],
+      "correctOptionId": "c",
+      "explanation": "`\"85\"` is a `str` and `85` is an `int`. Python does not implicitly coerce strings to integers during `==`, so `\"85\" == 85` evaluates cleanly to `False`, while `type(raw_label).__name__` is `'str'`."
+    },
+    {
+      "id": "M01-DIAG-Q3",
+      "objectiveTag": "M01.L01.OBJ5",
+      "prompt": "A benchmark CSV parser reads a flag field as the string `\"False\"`. What does `bool(\"False\")` evaluate to in Python 3?",
+      "codeSnippet": "flag_from_csv = \"False\"\nparsed_flag = bool(flag_from_csv)\nprint(parsed_flag)",
+      "options": [
+        {
+          "id": "a",
+          "text": "False"
+        },
+        {
+          "id": "b",
+          "text": "True"
+        },
+        {
+          "id": "c",
+          "text": "None"
+        },
+        {
+          "id": "d",
+          "text": "ValueError"
+        }
+      ],
+      "correctOptionId": "b",
+      "explanation": "`bool(s)` checks whether a string is non-empty, NOT whether its text spells `'True'` or `'False'`. Because `\"False\"` has length 5, `bool(\"False\")` returns `True` — a classic silent bug in evaluation pipelines."
+    }
+  ],
+  "debugLab": {
+    "id": "M01-diag-debug",
+    "title": "Diagnostic Debug Task: Repair the Score Delta Calculator",
+    "environment": "browser",
+    "estimatedMinutes": 5,
+    "objectiveIds": ["M01.L01.OBJ2", "M01.L01.OBJ5"],
+    "contextLabel": "Fictional Evaluation Score Records · Diagnostic",
+    "prompt": "The helper `compute_batch_delta(baseline_str, candidate_str)` below is meant to compute `candidate - baseline` as a rounded `float` and flag whether the candidate improved (`candidate > baseline`). Right now it contains a string-vs-float type bug and fails on whitespace or invalid strings. Fix it so all deterministic tests pass.",
+    "requirements": [
+      "Convert both `baseline_str` and `candidate_str` safely with `.strip()` and `float(...)` inside `try ... except ValueError`.",
+      "If either input is invalid (cannot convert to float) or blank, return `{\"valid\": False, \"delta\": None, \"improved\": False}`.",
+      "For valid inputs, compute `delta = round(candidate - baseline, 2)` as a `float` and `improved = candidate > baseline` as a `bool`.",
+      "Return `{\"valid\": True, \"delta\": delta, \"improved\": improved}`."
+    ],
+    "starterCode": "def compute_batch_delta(baseline_str, candidate_str):\n    # BUG 1: subtracting or comparing raw strings breaks or misleads\n    # BUG 2: malformed inputs like \"N/A\" crash with ValueError\n    delta = candidate_str + baseline_str\n    improved = candidate_str > baseline_str\n    return {\n        \"valid\": True,\n        \"delta\": delta,\n        \"improved\": improved,\n    }\n\nprint(compute_batch_delta(\"74.5\", \"81.0\"))\n",
+    "solutionCode": "def compute_batch_delta(baseline_str, candidate_str):\n    try:\n        baseline = float(str(baseline_str).strip())\n        candidate = float(str(candidate_str).strip())\n    except (ValueError, TypeError):\n        return {\n            \"valid\": False,\n            \"delta\": None,\n            \"improved\": False,\n        }\n\n    delta = round(candidate - baseline, 2)\n    improved = candidate > baseline\n    return {\n        \"valid\": True,\n        \"delta\": delta,\n        \"improved\": improved,\n    }\n\nprint(compute_batch_delta(\"74.5\", \"81.0\"))\n",
+    "solutionExplanation": "Converting both stripped inputs inside `try/except ValueError` guarantees arithmetic happens on `float` values (`81.0 - 74.5 == 6.5`) rather than lexicographic string comparison (where `'9.5' > '81.0'` would wrongly be True!) and catches malformed records like `'N/A'` without crashing.",
+    "commonErrors": [
+      {
+        "symptom": "String comparison `'9.5' > '81.0'` returns True",
+        "cause": "Strings compare character-by-character lexicographically (`'9' > '8'`), not numerically.",
+        "fix": "Convert both values to `float` before subtracting or comparing."
+      },
+      {
+        "symptom": "ValueError: could not convert string to float: 'N/A'",
+        "cause": "Calling `float()` without catching `ValueError`.",
+        "fix": "Wrap conversion in `try: ... except ValueError:` and return the invalid record dictionary."
+      }
+    ],
+    "hintLadder": [
+      "Start by stripping whitespace and converting inside a `try: ... except ValueError:` block: `baseline = float(str(baseline_str).strip())`.",
+      "In the `except` block, return `{\"valid\": False, \"delta\": None, \"improved\": False}` immediately.",
+      "When both floats parse, compute `delta = round(candidate - baseline, 2)` and `improved = candidate > baseline`."
+    ],
+    "resourceLimits": {
+      "timeoutMs": 5000,
+      "maxOutputChars": 16384
+    },
+    "expectedOutputs": [
+      "{'valid': True, 'delta': 6.5, 'improved': True}"
+    ],
+    "tests": [
+      {
+        "id": "diag-t1",
+        "label": "Computes positive delta for valid float strings",
+        "code": "res = compute_batch_delta(\"74.5\", \"81.0\")\nassert res == {\"valid\": True, \"delta\": 6.5, \"improved\": True}, f\"Expected positive delta 6.5, got {res}\"",
+        "hintOnFail": "Ensure both strings are parsed to float and delta is rounded to 2 decimal places."
+      },
+      {
+        "id": "diag-t2",
+        "label": "Avoids lexicographic string comparison trap ('9.5' vs '81.0')",
+        "code": "res = compute_batch_delta(\"81.0\", \" 9.5 \")\nassert res == {\"valid\": True, \"delta\": -71.5, \"improved\": False}, f\"Got {res}\"",
+        "hintOnFail": "As strings '9.5' > '81.0' is True! Convert to float with .strip() before comparing."
+      },
+      {
+        "id": "diag-t3",
+        "label": "Handles exact tie (improved must be False)",
+        "code": "res = compute_batch_delta(\"80\", \"80.0\")\nassert res == {\"valid\": True, \"delta\": 0.0, \"improved\": False}, f\"Got {res}\"",
+        "hintOnFail": "Use strict > for improved so equal scores return improved=False."
+      },
+      {
+        "id": "diag-t4",
+        "label": "Handles malformed string safely without crashing",
+        "code": "res = compute_batch_delta(\"80.0\", \"N/A\")\nassert res == {\"valid\": False, \"delta\": None, \"improved\": False}, f\"Got {res}\"",
+        "hintOnFail": "Catch ValueError around float(...) and return valid=False, delta=None, improved=False."
+      }
+    ]
+  },
+  "recommendations": {
+    "strongThreshold": 0.75,
+    "strongNote": "Strong baseline intuition. Move directly through Lesson 01's visual memory model, complete the two independent labs without hints to lock in objective mastery, and note how fast your spaced review intervals adapt.",
+    "developingNote": "Good starting point. Work carefully through Lesson 01's Predict-Before-Reveal challenge and step through both the Variable Memory Visualizer and Execution Trace Stepper before starting the labs."
+  }
+}

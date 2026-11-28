@@ -1,0 +1,46 @@
+{
+  "fixtureId": "m01_eval_scores",
+  "description": "Synthetic, fictional evaluation score records for M01 Lesson 01 and Sandbox inspection. Contains zero real model logs or patient data.",
+  "records": [
+    {
+      "run_id": "EVAL-SYN-001",
+      "model_name": "MockModel-Alpha",
+      "raw_score_str": " 84.5 ",
+      "bonus_points": 2.5,
+      "passing_cutoff": 85.0,
+      "notes": "Whitespace around numeric string; reaches 87.0 after bonus."
+    },
+    {
+      "run_id": "EVAL-SYN-002",
+      "model_name": "MockModel-Beta",
+      "raw_score_str": "80",
+      "bonus_points": 5.0,
+      "passing_cutoff": 85.0,
+      "notes": "Integer string; reaches exact cutoff 85.0."
+    },
+    {
+      "run_id": "EVAL-SYN-003",
+      "model_name": "MockModel-Gamma",
+      "raw_score_str": "78.0",
+      "bonus_points": 1.0,
+      "passing_cutoff": 85.0,
+      "notes": "Valid numeric string, below cutoff."
+    },
+    {
+      "run_id": "EVAL-SYN-004",
+      "model_name": "MockModel-Delta",
+      "raw_score_str": "88%",
+      "bonus_points": 0.0,
+      "passing_cutoff": 85.0,
+      "notes": "Malformed score with trailing percent symbol."
+    },
+    {
+      "run_id": "EVAL-SYN-005",
+      "model_name": "MockModel-Epsilon",
+      "raw_score_str": "N/A",
+      "bonus_points": 0.0,
+      "passing_cutoff": 85.0,
+      "notes": "Missing benchmark output marker."
+    }
+  ]
+}

@@ -1,0 +1,326 @@
+{
+  "version": "0.1.0",
+  "updatedAt": "2026-11-27",
+  "modules": [
+    {
+      "id": "M01",
+      "code": "M01",
+      "phase": "Foundations",
+      "title": "Python Programming",
+      "summary": "Core Python 3 execution model, types, control flow, data structures, functions, exceptions, files, and debugging using synthetic evaluation records.",
+      "status": "partial",
+      "prerequisites": [],
+      "estimatedCoreHours": "14–18 hrs",
+      "practicalOutput": "CLI case-record processor and scores summary using synthetic data",
+      "interviewFocus": "Trace execution step by step, write clean functions, and debug malformed records",
+      "diagnosticId": "M01-diagnostic",
+      "plannedLessons": [
+        {
+          "lessonId": "M01-L01",
+          "title": "Mission 01 — Make the machine think in variables",
+          "status": "published",
+          "estimateMinutes": 45,
+          "track": "core"
+        },
+        {
+          "lessonId": "M01-L02",
+          "title": "Strings, operators, and formatting evaluation logs",
+          "status": "not_yet_published",
+          "estimateMinutes": 40,
+          "track": "core"
+        },
+        {
+          "lessonId": "M01-L03",
+          "title": "Branching and boolean logic without silent coercion traps",
+          "status": "not_yet_published",
+          "estimateMinutes": 45,
+          "track": "core"
+        },
+        {
+          "lessonId": "M01-L04",
+          "title": "Loops, iteration traces, and accumulator patterns",
+          "status": "not_yet_published",
+          "estimateMinutes": 50,
+          "track": "core"
+        },
+        {
+          "lessonId": "M01-L05",
+          "title": "Lists, dicts, sets, and tuples in record pipelines",
+          "status": "not_yet_published",
+          "estimateMinutes": 60,
+          "track": "core"
+        },
+        {
+          "lessonId": "M01-L06",
+          "title": "Functions, scope, and pure vs mutating helpers",
+          "status": "not_yet_published",
+          "estimateMinutes": 55,
+          "track": "core"
+        },
+        {
+          "lessonId": "M01-L07",
+          "title": "Exceptions, defensive parsing, and error boundaries",
+          "status": "not_yet_published",
+          "estimateMinutes": 45,
+          "track": "core"
+        },
+        {
+          "lessonId": "M01-L08",
+          "title": "Reading and writing CSV/JSON evaluation files",
+          "status": "not_yet_published",
+          "estimateMinutes": 50,
+          "track": "core"
+        },
+        {
+          "lessonId": "M01-L09",
+          "title": "Modules, virtual environments, and native CLI debugging",
+          "status": "not_yet_published",
+          "estimateMinutes": 55,
+          "track": "core"
+        }
+      ]
+    },
+    {
+      "id": "M02",
+      "code": "M02",
+      "phase": "Foundations",
+      "title": "APIs, HTTP & JSON",
+      "summary": "URLs, HTTP methods, headers, status codes, JSON schemas, secrets hygiene, timeouts, retries, rate limits, and mocked vs live client wrappers.",
+      "status": "not_yet_published",
+      "prerequisites": ["M01"],
+      "estimatedCoreHours": "10–14 hrs",
+      "practicalOutput": "Resilient model-client wrapper and structured request logs",
+      "interviewFocus": "Diagnose 401/429/500 responses, validate malformed JSON, and prevent secret leaks",
+      "diagnosticId": null,
+      "plannedLessons": [
+        {
+          "lessonId": "M02-L01",
+          "title": "HTTP request/response anatomy, status codes, and JSON payloads",
+          "status": "not_yet_published",
+          "estimateMinutes": 45,
+          "track": "core"
+        }
+      ]
+    },
+    {
+      "id": "M03",
+      "code": "M03",
+      "phase": "Foundations",
+      "title": "Git & Software Testing",
+      "summary": "Repositories, commits, branching, merge conflicts, .gitignore, reproducibility, pytest assertions, fixtures, mocks, edge cases, and CI basics.",
+      "status": "not_yet_published",
+      "prerequisites": ["M01"],
+      "estimatedCoreHours": "10–14 hrs",
+      "practicalOutput": "Tested Python package with automated CI checks and clear README",
+      "interviewFocus": "Fix failing tests, resolve branch conflicts, and defend reproducibility",
+      "diagnosticId": null,
+      "plannedLessons": [
+        {
+          "lessonId": "M03-L01",
+          "title": "Commits, diffs, branches, and reproducible environments",
+          "status": "not_yet_published",
+          "estimateMinutes": 45,
+          "track": "core"
+        }
+      ]
+    },
+    {
+      "id": "M04",
+      "code": "M04",
+      "phase": "Data & Inference",
+      "title": "SQL & Data Processing",
+      "summary": "Relational modelling, SELECT/filter/sort, aggregates, JOINs, NULL/duplicate traps, constraints, pandas, JSONL cleaning, and data leakage provenance.",
+      "status": "not_yet_published",
+      "prerequisites": ["M01", "M03"],
+      "estimatedCoreHours": "10–14 hrs",
+      "practicalOutput": "Query and clean a synthetic evaluation dataset with provenance checks",
+      "interviewFocus": "Write JOINs and aggregates; detect duplicate records and train/eval leakage",
+      "diagnosticId": null,
+      "plannedLessons": [
+        {
+          "lessonId": "M04-L01",
+          "title": "Relational tables, SELECT filtering, and NULL-safe comparisons",
+          "status": "not_yet_published",
+          "estimateMinutes": 45,
+          "track": "core"
+        }
+      ]
+    },
+    {
+      "id": "M05",
+      "code": "M05",
+      "phase": "Data & Inference",
+      "title": "Statistics & Research Methodology",
+      "summary": "Study design, sampling bias, distributions, descriptive statistics, confidence intervals, diagnostic metrics, effect sizes, paired comparisons, agreement, and ethics.",
+      "status": "not_yet_published",
+      "prerequisites": ["M01", "M04"],
+      "estimatedCoreHours": "12–16 hrs",
+      "practicalOutput": "Statistical comparison report evaluating two mock models with uncertainty bounds",
+      "interviewFocus": "Explain sampling bias, confidence intervals, sensitivity/specificity, and study limits",
+      "diagnosticId": null,
+      "plannedLessons": [
+        {
+          "lessonId": "M05-L01",
+          "title": "Sampling, variance, and why single-run averages mislead",
+          "status": "not_yet_published",
+          "estimateMinutes": 50,
+          "track": "core"
+        }
+      ]
+    },
+    {
+      "id": "M06",
+      "code": "M06",
+      "phase": "Evaluation Science",
+      "title": "LLM Evaluation Fundamentals",
+      "summary": "Stochastic model outputs, task specification, evaluation taxonomies, baselines, dataset curation, deterministic checks, human review, judge bias, and error analysis.",
+      "status": "not_yet_published",
+      "prerequisites": ["M02", "M05"],
+      "estimatedCoreHours": "10–14 hrs",
+      "practicalOutput": "Small task-specific evaluation baseline with categorized failure analysis",
+      "interviewFocus": "Select appropriate metrics and diagnose false confidence vs real task quality",
+      "diagnosticId": null,
+      "plannedLessons": [
+        {
+          "lessonId": "M06-L01",
+          "title": "Task definition, baselines, and stochastic output variance",
+          "status": "not_yet_published",
+          "estimateMinutes": 45,
+          "track": "core"
+        }
+      ]
+    },
+    {
+      "id": "M07",
+      "code": "M07",
+      "phase": "Evaluation Science",
+      "title": "Rubric & Benchmark Design",
+      "summary": "Construct validity, rubric criteria, severity weighting, reference answers, edge-case coverage, leakage control, versioning, pilot scoring, and adjudication.",
+      "status": "not_yet_published",
+      "prerequisites": ["M05", "M06"],
+      "estimatedCoreHours": "10–14 hrs",
+      "practicalOutput": "Benchmark v0.1 of original synthetic cases with documented scoring rubric",
+      "interviewFocus": "Critique a flawed rubric and rewrite ambiguous criteria into observable checks",
+      "diagnosticId": null,
+      "plannedLessons": [
+        {
+          "lessonId": "M07-L01",
+          "title": "Construct validity and anchored scoring rubrics",
+          "status": "not_yet_published",
+          "estimateMinutes": 50,
+          "track": "core"
+        }
+      ]
+    },
+    {
+      "id": "M08",
+      "code": "M08",
+      "phase": "Evaluation Science",
+      "title": "Automated Evaluation Frameworks",
+      "summary": "Provider adapters, structured outputs, exact-match and rule graders, judge prompts, calibration, repetitions, experiment runs, cost/latency accounting, and reports.",
+      "status": "not_yet_published",
+      "prerequisites": ["M02", "M03", "M07"],
+      "estimatedCoreHours": "12–16 hrs",
+      "practicalOutput": "Portable plain-Python CLI evaluation harness with offline fixtures and optional live adapters",
+      "interviewFocus": "Inspect run traces, implement deterministic graders, and explain judge calibration",
+      "diagnosticId": null,
+      "plannedLessons": [
+        {
+          "lessonId": "M08-L01",
+          "title": "Designing a provider-agnostic Python evaluation harness",
+          "status": "not_yet_published",
+          "estimateMinutes": 55,
+          "track": "core"
+        }
+      ]
+    },
+    {
+      "id": "M09",
+      "code": "M09",
+      "phase": "Safety, Clinical & Capstone",
+      "title": "AI Red-Teaming & Reliability",
+      "summary": "Threat modeling, prompt injection in controlled toy data, robustness testing, hallucination/overconfidence probes, invalid outputs, regression suites, and mitigations.",
+      "status": "not_yet_published",
+      "prerequisites": ["M06", "M08"],
+      "estimatedCoreHours": "8–12 hrs",
+      "practicalOutput": "Authorized sandbox red-team suite and regression report",
+      "interviewFocus": "Reproduce a model failure deterministically and propose layered mitigations",
+      "diagnosticId": null,
+      "plannedLessons": [
+        {
+          "lessonId": "M09-L01",
+          "title": "Threat modeling and reproducible robustness probes",
+          "status": "not_yet_published",
+          "estimateMinutes": 45,
+          "track": "core"
+        }
+      ]
+    },
+    {
+      "id": "M10",
+      "code": "M10",
+      "phase": "Safety, Clinical & Capstone",
+      "title": "Medical AI Evaluation",
+      "summary": "Intended use scoping, clinical reasoning checks, guideline provenance, local resource constraints, safety red flags, uncertainty, reviewer disagreement, and honest reporting.",
+      "status": "not_yet_published",
+      "prerequisites": ["M05", "M07", "M09"],
+      "estimatedCoreHours": "10–14 hrs",
+      "practicalOutput": "Nigerian-context fictional-case benchmark and exploratory evaluation report",
+      "interviewFocus": "Identify clinical reasoning failure modes, evidence gaps, and strict claim boundaries",
+      "diagnosticId": null,
+      "plannedLessons": [
+        {
+          "lessonId": "M10-L01",
+          "title": "Intended use, evidence provenance, and limits of benchmark claims",
+          "status": "not_yet_published",
+          "estimateMinutes": 50,
+          "track": "core"
+        }
+      ]
+    },
+    {
+      "id": "M11",
+      "code": "M11",
+      "phase": "Safety, Clinical & Capstone",
+      "title": "Automation & Systems Integration",
+      "summary": "Workflow mapping, n8n fundamentals, webhooks, API/SQL integration, branching, queues, retries, idempotency, human approvals, observability, and data protection.",
+      "status": "not_yet_published",
+      "prerequisites": ["M02", "M04", "M08"],
+      "estimatedCoreHours": "8–12 hrs",
+      "practicalOutput": "Synthetic data intake and automated evaluation-report workflow",
+      "interviewFocus": "Debug duplicate webhooks, explain idempotency keys, and design safe human approvals",
+      "diagnosticId": null,
+      "plannedLessons": [
+        {
+          "lessonId": "M11-L01",
+          "title": "Idempotent webhooks, retry queues, and human-in-the-loop gates",
+          "status": "not_yet_published",
+          "estimateMinutes": 45,
+          "track": "core"
+        }
+      ]
+    },
+    {
+      "id": "M12",
+      "code": "M12",
+      "phase": "Safety, Clinical & Capstone",
+      "title": "Interviews & Commercial Portfolio",
+      "summary": "Live coding, debugging under pressure, explaining tradeoffs, technical case studies, repo hygiene, customer discovery, scoped proposals, and capstone defense.",
+      "status": "not_yet_published",
+      "prerequisites": ["M10", "M11"],
+      "estimatedCoreHours": "10–14 hrs",
+      "practicalOutput": "Cleaned public repository, reproducible demo, methodology report, and mock defense record",
+      "interviewFocus": "Cross-module live engineering challenge and defensible technical communication",
+      "diagnosticId": null,
+      "plannedLessons": [
+        {
+          "lessonId": "M12-L01",
+          "title": "Structuring a defensible evaluation portfolio and live technical defense",
+          "status": "not_yet_published",
+          "estimateMinutes": 50,
+          "track": "core"
+        }
+      ]
+    }
+  ]
+}

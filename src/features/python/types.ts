@@ -1,0 +1,68 @@
+import type { LabTestCase } from '@curriculum/schemas/lesson.schema';
+
+export type PythonRuntimeState = 'idle' | 'loading' | 'ready' | 'running' | 'error';
+
+export interface GradeTestResult {
+  id: string;
+  label: string;
+  passed: boolean;
+  message: string;
+  hintOnFail: string;
+}
+
+export interface PythonExecutionResult {
+  status: 'ok' | 'syntax_error' | 'runtime_error' | 'timeout' | 'stopped' | 'worker_error';
+  stdout: string;
+  stderr: string;
+  truncated: boolean;
+  durationMs: number;
+  errorMessage?: string;
+}
+
+export interface PythonGradeResult extends PythonExecutionResult {
+  allPassed: boolean;
+  passedCount: number;
+  totalCount: number;
+  cases: GradeTestResult[];
+}
+
+export interface WorkerRunRequest {
+  type: 'init' | 'run' | 'grade';
+  requestId: string;
+  script?: string;
+}
+
+export interface WorkerStatusMessage {
+  type: 'status';
+  state: PythonRuntimeState;
+  detail?: string;
+}
+
+export interface WorkerResultMessage {
+  type: 'result';
+  requestId: string;
+  payloadJson: string;
+  durationMs: number;
+}
+
+export interface WorkerErrorMessage {
+  type: 'error';
+  requestId: string;
+  message: string;
+  durationMs: number;
+}
+
+export type WorkerOutboundMessage =
+  | WorkerStatusMessage
+  | WorkerResultMessage
+  | WorkerErrorMessage;
+
+export interface RunPythonOptions {
+  timeoutMs?: number;
+  maxOutputChars?: number;
+  initTimeoutMs?: number;
+}
+
+export interface GradePythonOptions extends RunPythonOptions {
+  tests: LabTestCase[];
+}
