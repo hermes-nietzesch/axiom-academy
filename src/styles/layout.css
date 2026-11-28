@@ -57,8 +57,7 @@
 }
 
 .brand-subtitle {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   color: var(--text-muted);
   border-left: 1px solid var(--border-subtle);
   padding-left: var(--space-3);
@@ -174,28 +173,64 @@ header .mobile-menu-btn {
   gap: var(--space-3);
 }
 
-/* Lesson 3-zone Research Studio */
-.lesson-studio {
+/* Lesson Focus + Workbench Architecture */
+.lesson-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.lesson-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.lesson-subbar-left,
+.lesson-subbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.lesson-focus-layout {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr) 310px;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
   align-items: start;
 }
 
-.lesson-studio.left-collapsed {
-  grid-template-columns: 48px minmax(0, 1fr) 310px;
+.lesson-focus-layout.with-curriculum {
+  grid-template-columns: 270px minmax(0, 1fr);
 }
 
-.lesson-studio.right-collapsed {
-  grid-template-columns: 260px minmax(0, 1fr) 48px;
+.lesson-focus-layout.with-notes {
+  grid-template-columns: minmax(0, 1fr) 330px;
 }
 
-.lesson-studio.left-collapsed.right-collapsed {
-  grid-template-columns: 48px minmax(0, 1fr) 48px;
+.lesson-focus-layout.with-curriculum.with-notes {
+  grid-template-columns: 260px minmax(0, 1fr) 320px;
 }
 
-.lesson-rail-left,
-.lesson-rail-right {
+.lesson-focus-canvas {
+  width: 100%;
+  max-width: min(100%, 74ch);
+  margin: 0 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.lesson-drawer {
   position: sticky;
   top: calc(var(--header-height) + var(--space-4));
   background-color: var(--bg-surface);
@@ -204,34 +239,34 @@ header .mobile-menu-btn {
   padding: var(--space-4);
   max-height: calc(100vh - var(--header-height) - var(--space-8));
   overflow-y: auto;
+  min-width: 0;
 }
 
-.lesson-rail-left.collapsed,
-.lesson-rail-right.collapsed {
-  padding: var(--space-2);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  overflow: visible;
+/* Workbench Split Mode */
+.lesson-workbench {
+  display: grid;
+  grid-template-columns: minmax(0, var(--workbench-left, 48%)) 10px minmax(0, 1fr);
+  gap: 0;
+  align-items: start;
 }
 
-.lesson-center {
+.lesson-workbench-pane {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
-/* Bottom expandable console bar in lesson mode */
-.lesson-bottom-console {
+.lesson-workbench-right {
   position: sticky;
-  bottom: var(--space-3);
-  z-index: 30;
-  margin-top: var(--space-6);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
+  top: calc(var(--header-height) + var(--space-4));
+  max-height: calc(100vh - var(--header-height) - var(--space-6));
+  overflow-y: auto;
+  padding-left: var(--space-2);
+}
+
+.lesson-workbench-left {
+  padding-right: var(--space-2);
 }
 
 /* Split lab studio */
@@ -250,6 +285,7 @@ header .mobile-menu-btn {
   background: transparent;
   border: none;
   padding: 0;
+  min-height: 44px;
 }
 
 .split-handle-bar {
@@ -265,17 +301,31 @@ header .mobile-menu-btn {
 }
 
 @media (max-width: 1180px) {
-  .lesson-studio,
-  .lesson-studio.left-collapsed,
-  .lesson-studio.right-collapsed,
-  .lesson-studio.left-collapsed.right-collapsed {
+  .lesson-focus-layout,
+  .lesson-focus-layout.with-curriculum,
+  .lesson-focus-layout.with-notes,
+  .lesson-focus-layout.with-curriculum.with-notes {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .lesson-rail-left,
-  .lesson-rail-right {
+  .lesson-drawer {
     position: static;
     max-height: none;
+  }
+
+  .lesson-workbench {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+  }
+
+  .lesson-workbench-right {
+    position: static;
+    max-height: none;
+    padding-left: 0;
+  }
+
+  .lesson-workbench-left {
+    padding-right: 0;
   }
 
   .lab-split {

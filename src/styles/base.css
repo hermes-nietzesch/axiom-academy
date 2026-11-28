@@ -15,7 +15,7 @@ body {
   font-family: var(--font-sans);
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  line-height: 1.65;
+  line-height: 1.68;
   overflow-x: hidden;
 }
 
@@ -53,18 +53,18 @@ h2,
 h3,
 h4 {
   margin: 0 0 var(--space-3);
-  line-height: 1.25;
+  line-height: 1.24;
   letter-spacing: -0.015em;
   color: var(--text-primary);
   font-weight: 600;
 }
 
 h1 {
-  font-size: clamp(1.5rem, 2.6vw, 2.05rem);
+  font-size: clamp(1.5rem, 2.5vw, 2.1rem);
 }
 
 h2 {
-  font-size: clamp(1.2rem, 2vw, 1.45rem);
+  font-size: clamp(1.18rem, 1.9vw, 1.45rem);
 }
 
 h3 {
@@ -143,6 +143,13 @@ pre code {
 
 .prose {
   max-width: var(--measure);
+  font-family: var(--font-sans);
+  line-height: 1.72;
+}
+
+.prose p {
+  font-size: 1rem;
+  line-height: 1.72;
 }
 
 .tabular {

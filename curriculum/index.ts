@@ -4,6 +4,7 @@ import rawM01Diag from './modules/M01/M01-diagnostic.json';
 import type {
   CurriculumCatalog,
   DiagnosticPack,
+  InstructionalBlock,
   LabDefinition,
   LabVariant,
   LessonPack,
@@ -12,10 +13,12 @@ import type {
   ModuleCatalogEntry,
   ObjectiveSchema,
   RecallItem,
+  UnderstandingCheck,
 } from './schemas/lesson.schema';
 import type { z } from 'zod';
 
 export type CurriculumObjective = z.infer<typeof ObjectiveSchema>;
+export type { InstructionalBlock, UnderstandingCheck };
 
 export const CURRICULUM_CATALOG = rawCatalog as CurriculumCatalog;
 export const M01_L01 = rawM01L01 as LessonPack;

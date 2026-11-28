@@ -1,0 +1,90 @@
+{
+  "archiveId": "M01-L08-cumulative-parsers",
+  "status": "archived_unpublished",
+  "targetModule": "M01",
+  "targetLesson": "M01-L08",
+  "version": "0.2.0",
+  "notes": "Preserved and hardened cumulative parser exercises moved out of M01-L01 so Lesson 01 stays purely top-level (no def/dict/try/except). Ready for M01-L07/M01-L08 authoring after functions, exceptions, and validation are taught.",
+  "archivedLabs": [
+    {
+      "id": "M01-L08-archive-lab1",
+      "title": "Cumulative Parser 1: Synthetic Evaluation Score Record Parser",
+      "environment": "browser",
+      "estimatedMinutes": 15,
+      "objectiveIds": ["M01.L07.OBJ1", "M01.L08.OBJ1"],
+      "contextLabel": "Unpublished Cumulative Archive · Defensive Record Parsing",
+      "prompt": "Implement `evaluate_score_record(model_name, raw_score_str, bonus_points, passing_cutoff)` to safely parse a fictional benchmark record, guard against non-finite values (`nan`, `+inf`, `-inf`) and booleans, apply bonus points, and report exact cutoff matches and pass status.",
+      "requirements": [
+        "Parse `raw_score_str` with `float(...)` inside `try ... except (ValueError, TypeError)` (note: `float()` ignores surrounding whitespace natively; explicitly reject `bool` values so `True`/`False` do not coerce to `1.0`/`0.0`).",
+        "Verify `math.isfinite(parsed_score)`, `math.isfinite(bonus_val)`, and `math.isfinite(cutoff)` to reject `nan`, `+inf`, and `-inf`.",
+        "If parsing or finiteness fails, return `{\"model\": str(model_name), \"parsed_score\": None, \"final_score\": None, \"is_valid\": False, \"exact_cutoff_match\": False, \"passed\": False}`.",
+        "When valid: preserve `parsed_score` as the parsed `float`, compute `final_score = round(parsed_score + bonus_val, 2)`, `exact_cutoff_match = (final_score == cutoff)`, and `passed = (final_score >= cutoff)`."
+      ],
+      "starterCode": "def evaluate_score_record(model_name, raw_score_str, bonus_points, passing_cutoff):\n    \"\"\"Parse a raw synthetic evaluation score string and compute final pass status.\"\"\"\n    return {\n        \"model\": str(model_name),\n        \"parsed_score\": None,\n        \"final_score\": None,\n        \"is_valid\": False,\n        \"exact_cutoff_match\": False,\n        \"passed\": False,\n    }\n\nprint(evaluate_score_record(\"MockModel-Alpha\", \" 82.5 \", 2.5, 85.0))\n",
+      "solutionCode": "import math\n\ndef evaluate_score_record(model_name, raw_score_str, bonus_points, passing_cutoff):\n    \"\"\"Parse a raw synthetic evaluation score string and compute final pass status.\"\"\"\n    invalid = {\n        \"model\": str(model_name),\n        \"parsed_score\": None,\n        \"final_score\": None,\n        \"is_valid\": False,\n        \"exact_cutoff_match\": False,\n        \"passed\": False,\n    }\n    if isinstance(raw_score_str, bool) or isinstance(bonus_points, bool) or isinstance(passing_cutoff, bool):\n        return invalid\n    try:\n        parsed_score = float(raw_score_str)\n        bonus_val = float(bonus_points)\n        cutoff = float(passing_cutoff)\n    except (ValueError, TypeError):\n        return invalid\n\n    if not (math.isfinite(parsed_score) and math.isfinite(bonus_val) and math.isfinite(cutoff)):\n        return invalid\n\n    final_score = parsed_score\n    final_score = round(final_score + bonus_val, 2)\n    return {\n        \"model\": str(model_name),\n        \"parsed_score\": parsed_score,\n        \"final_score\": final_score,\n        \"is_valid\": True,\n        \"exact_cutoff_match\": (final_score == cutoff),\n        \"passed\": (final_score >= cutoff),\n    }\n\nprint(evaluate_score_record(\"MockModel-Alpha\", \" 82.5 \", 2.5, 85.0))\n",
+      "expectedOutputs": [
+        "{'model': 'MockModel-Alpha', 'parsed_score': 82.5, 'final_score': 85.0, 'is_valid': True, 'exact_cutoff_match': True, 'passed': True}"
+      ],
+      "tests": [
+        {
+          "id": "arch1-t1",
+          "label": "Handles whitespace float string natively and reaches exact cutoff",
+          "code": "res = evaluate_score_record(\"MockModel-Alpha\", \" 82.5 \", 2.5, 85.0)\nassert res == {\"model\": \"MockModel-Alpha\", \"parsed_score\": 82.5, \"final_score\": 85.0, \"is_valid\": True, \"exact_cutoff_match\": True, \"passed\": True}",
+          "hintOnFail": "Convert raw_score_str with float(...) and round final_score."
+        },
+        {
+          "id": "arch1-t2",
+          "label": "Rejects nan, +inf, -inf, booleans, blank strings, and None",
+          "code": "for bad in (\"nan\", \"+inf\", \"-inf\", \"inf\", \"\", \"   \", \"N/A\", None, True):\n    res = evaluate_score_record(\"MockModel-Zeta\", bad, 0.0, 85.0)\n    assert res[\"is_valid\"] is False and res[\"parsed_score\"] is None and res[\"passed\"] is False, f\"Failed on {bad!r}: {res}\"",
+          "hintOnFail": "Reject booleans and verify math.isfinite on parsed_score, bonus_points, and passing_cutoff."
+        }
+      ]
+    },
+    {
+      "id": "M01-L08-archive-lab2",
+      "title": "Cumulative Parser 2: Parcel Dispatch Weight & Flag Validator",
+      "environment": "browser",
+      "estimatedMinutes": 15,
+      "objectiveIds": ["M01.L07.OBJ1", "M01.L08.OBJ2"],
+      "contextLabel": "Unpublished Cumulative Archive · Warehouse Logistics & Strict Boolean Parsing",
+      "prompt": "Implement `prepare_parcel_label(parcel_id, raw_gross_kg, tare_kg, max_weight_kg)` and `parse_strict_bool(raw_flag)` to validate gross weight, tare weight, weight limits (`tare_kg >= 0`, `max_weight_kg > 0`, all finite), and strict `'true'`/`'false'` text flags without silently mapping `'yes'` or `'maybe'` to `False`.",
+      "requirements": [
+        "Validate `tare_kg` and `max_weight_kg`: both must parse to finite floats (`math.isfinite`), with `tare_kg >= 0` and `max_weight_kg > 0`, and reject `bool` values.",
+        "Parse `raw_gross_kg` to a finite `float` (`float(...)` ignores surrounding spaces natively; no `.strip()` requirement needed). If `raw_gross_kg`, `tare_kg`, or `max_weight_kg` is invalid/non-finite/out-of-range, return `gross_kg=None` (when gross itself failed or parameters are invalid), `net_kg=None`, `at_exact_limit=False`, `within_limit=False`, `status=\"INVALID_WEIGHT\"`.",
+        "Compute `net_kg = round(gross_kg - tare_val, 2)`. If `net_kg <= 0`, return `gross_kg`, `net_kg=None`, `at_exact_limit=False`, `within_limit=False`, `status=\"INVALID_WEIGHT\"`.",
+        "Implement `parse_strict_bool(raw_flag)`: only accept normalized `'true'` -> `True` or `'false'` -> `False` (or an actual `bool`), and raise `ValueError` on `'yes'`, `'maybe'`, `''`, or any unrecognized value."
+      ],
+      "commonErrors": [
+        {
+          "symptom": "IEEE-754 binary64 decimal mismatch such as `0.1 + 0.2 == 0.3` evaluating to `False` (or `14.2 - 0.2` evaluating to `13.999999999999998`)",
+          "cause": "Base-10 fractions like `0.1`, `0.2`, and `14.2` cannot be represented exactly in binary64 floating point.",
+          "fix": "Use `round(..., 2)` for two-decimal-place scale weights before `==` comparison (or `Decimal` for exact decimal accounting)."
+        },
+        {
+          "symptom": "`s.strip().lower() == 'true'` silently returns `False` for `'yes'` or `'maybe'`",
+          "cause": "Single-branch equality treats every non-'true' string as False.",
+          "fix": "Match an explicit allowlist `{'true': True, 'false': False}` and raise `ValueError` on anything else."
+        }
+      ],
+      "starterCode": "def parse_strict_bool(raw_flag):\n    \"\"\"Parse only 'true' or 'false' (case/whitespace-insensitive); raise ValueError otherwise.\"\"\"\n    raise ValueError(\"not implemented\")\n\ndef prepare_parcel_label(parcel_id, raw_gross_kg, tare_kg, max_weight_kg):\n    \"\"\"Validate scale reading, tare_kg, max_weight_kg, and classify parcel.\"\"\"\n    return {\n        \"parcel_id\": str(parcel_id),\n        \"gross_kg\": None,\n        \"net_kg\": None,\n        \"at_exact_limit\": False,\n        \"within_limit\": False,\n        \"status\": \"INVALID_WEIGHT\",\n    }\n",
+      "solutionCode": "import math\n\ndef parse_strict_bool(raw_flag):\n    \"\"\"Parse only 'true' or 'false' (case/whitespace-insensitive); raise ValueError otherwise.\"\"\"\n    if isinstance(raw_flag, bool):\n        return raw_flag\n    if not isinstance(raw_flag, str):\n        raise ValueError(f\"Expected str or bool, got {type(raw_flag).__name__}\")\n    normalized = raw_flag.strip().lower()\n    if normalized == \"true\":\n        return True\n    if normalized == \"false\":\n        return False\n    raise ValueError(f\"Unrecognized boolean token: {raw_flag!r}\")\n\ndef prepare_parcel_label(parcel_id, raw_gross_kg, tare_kg, max_weight_kg):\n    \"\"\"Validate scale reading, tare_kg, max_weight_kg, and classify parcel.\"\"\"\n    invalid = {\n        \"parcel_id\": str(parcel_id),\n        \"gross_kg\": None,\n        \"net_kg\": None,\n        \"at_exact_limit\": False,\n        \"within_limit\": False,\n        \"status\": \"INVALID_WEIGHT\",\n    }\n    if isinstance(raw_gross_kg, bool) or isinstance(tare_kg, bool) or isinstance(max_weight_kg, bool):\n        return invalid\n    try:\n        tare_val = float(tare_kg)\n        limit = float(max_weight_kg)\n    except (ValueError, TypeError):\n        return invalid\n    if not (math.isfinite(tare_val) and math.isfinite(limit)) or tare_val < 0 or limit <= 0:\n        return invalid\n\n    try:\n        gross_kg = float(raw_gross_kg)\n    except (ValueError, TypeError):\n        return invalid\n    if not math.isfinite(gross_kg):\n        return invalid\n\n    net_kg = round(gross_kg - tare_val, 2)\n    if net_kg <= 0:\n        return {\n            \"parcel_id\": str(parcel_id),\n            \"gross_kg\": gross_kg,\n            \"net_kg\": None,\n            \"at_exact_limit\": False,\n            \"within_limit\": False,\n            \"status\": \"INVALID_WEIGHT\",\n        }\n\n    at_exact_limit = (net_kg == limit)\n    within_limit = (net_kg <= limit)\n    return {\n        \"parcel_id\": str(parcel_id),\n        \"gross_kg\": gross_kg,\n        \"net_kg\": net_kg,\n        \"at_exact_limit\": at_exact_limit,\n        \"within_limit\": within_limit,\n        \"status\": \"READY\" if within_limit else \"OVERWEIGHT\",\n    }\n",
+      "expectedOutputs": [
+        "{'parcel_id': 'PKG-104', 'gross_kg': 14.2, 'net_kg': 14.0, 'at_exact_limit': True, 'within_limit': True, 'status': 'READY'}"
+      ],
+      "tests": [
+        {
+          "id": "arch2-t1",
+          "label": "Handles IEEE-754 decimal subtraction (14.2 - 0.2) and validates parameters",
+          "code": "assert prepare_parcel_label(\"PKG-104\", \" 14.2 \", 0.2, 14.0) == {\"parcel_id\": \"PKG-104\", \"gross_kg\": 14.2, \"net_kg\": 14.0, \"at_exact_limit\": True, \"within_limit\": True, \"status\": \"READY\"}\nassert prepare_parcel_label(\"PKG-BAD1\", \"15.0\", -0.5, 14.0)[\"status\"] == \"INVALID_WEIGHT\"\nassert prepare_parcel_label(\"PKG-BAD2\", \"15.0\", 0.5, 0.0)[\"status\"] == \"INVALID_WEIGHT\"\nassert prepare_parcel_label(\"PKG-BAD3\", \"15.0\", float(\"nan\"), 14.0)[\"status\"] == \"INVALID_WEIGHT\"\nassert prepare_parcel_label(\"PKG-BAD4\", \"+inf\", 0.5, 14.0)[\"status\"] == \"INVALID_WEIGHT\"",
+          "hintOnFail": "Validate tare_kg >= 0, max_weight_kg > 0, and math.isfinite on gross_kg, tare_kg, and max_weight_kg."
+        },
+        {
+          "id": "arch2-t2",
+          "label": "Strict boolean parsing rejects 'yes' and 'maybe' with ValueError",
+          "code": "assert parse_strict_bool(\" True \") is True\nassert parse_strict_bool(\"FALSE\") is False\nfor bad in (\"yes\", \"maybe\", \"\", None):\n    try:\n        parse_strict_bool(bad)\n        raise AssertionError(f\"Should reject {bad!r}\")\n    except ValueError:\n        pass",
+          "hintOnFail": "Only accept normalized 'true' and 'false'; raise ValueError on 'yes', 'maybe', '', or None."
+        }
+      ]
+    }
+  ]
+}

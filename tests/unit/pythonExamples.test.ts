@@ -1,15 +1,36 @@
 // @vitest-environment node
+import fs from 'node:fs';
+import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPyodide, type PyodideInterface } from 'pyodide';
 import { M01_DIAGNOSTIC, M01_L01 } from '@curriculum/index';
-import type { LabTestCase } from '@curriculum/schemas/lesson.schema';
+import type {
+  InstructionalBlock,
+  LabDefinition,
+  LabTestCase,
+} from '@curriculum/schemas/lesson.schema';
 import { buildGradeScript, buildRunScript } from '@/features/python/harness';
 import {
   PythonRuntimeManager,
   type WorkerLike,
 } from '@/features/python/pythonRuntime';
 import type { WorkerOutboundMessage, WorkerRunRequest } from '@/features/python/types';
+
+interface ArchivedLabsFile {
+  archiveId: string;
+  status: string;
+  targetModule: string;
+  targetLesson: string;
+  archivedLabs: LabDefinition[];
+}
+
+const ARCHIVED_M01_L08 = JSON.parse(
+  fs.readFileSync(
+    path.resolve(process.cwd(), 'curriculum/modules/M01/archive/M01-L08-cumulative-parsers.json'),
+    'utf-8',
+  ),
+) as ArchivedLabsFile;
 
 let sharedPyodide: PyodideInterface;
 
@@ -370,7 +391,7 @@ describe('M01 Python examples, v1 & v2 variants, and grading probes (Node Pyodid
     expect(res.stdout.trim()).toBe(M01_L01.workedExample.expectedOutput);
   });
 
-  it('runs guided practice completed reference and narrative snippets cleanly', () => {
+  it('runs guided practice, narrative, blocks[], understandingChecks, quiz, and diagnostic snippets cleanly', () => {
     for (const gp of M01_L01.guidedPractice) {
       const res = runPyodideHarnessRun(sharedPyodide, gp.completedReference);
       expect(res.status).toBe('ok');
@@ -381,9 +402,82 @@ describe('M01 Python examples, v1 & v2 variants, and grading probes (Node Pyodid
         expect(res.status).toBe('ok');
       }
     }
+
+    const blocks = (M01_L01 as { blocks?: InstructionalBlock[] }).blocks ?? [];
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const block of blocks) {
+      if (block.type === 'mission_hook') {
+        if (block.scenarioCode) {
+          const res = runPyodideHarnessRun(sharedPyodide, block.scenarioCode);
+          expect(res.status).toBe('ok');
+          if (block.expectedShockOutput) {
+            expect(res.stdout.trim()).toBe(block.expectedShockOutput.trim());
+          }
+        }
+        if (block.tracebackPreview) {
+          const tbRes = runPyodideHarnessRun(sharedPyodide, block.tracebackPreview.code);
+          expect(tbRes.status).toBe('runtime_error');
+          expect(tbRes.errorMessage).toContain('ValueError');
+        }
+      } else if (block.type === 'editable_experiment') {
+        const starterRes = runPyodideHarnessRun(sharedPyodide, block.starterCode);
+        expect(starterRes.status).toBe('ok');
+        for (const preset of block.presets) {
+          const presetRes = runPyodideHarnessRun(sharedPyodide, preset.code);
+          expect(presetRes.status).toBe('ok');
+        }
+      } else if (block.type === 'retrieval_prompt' && block.codeSnippet) {
+        const retRes = runPyodideHarnessRun(sharedPyodide, block.codeSnippet);
+        expect(retRes.status).toBe('ok');
+      }
+    }
+
+    for (const uc of M01_L01.understandingChecks ?? []) {
+      if (uc.codeSnippet) {
+        const ucRes = runPyodideHarnessRun(sharedPyodide, uc.codeSnippet);
+        expect(ucRes.status).toBe('ok');
+      }
+    }
+
+    for (const q of M01_L01.misconceptionChecks) {
+      if (q.codeSnippet) {
+        const qRes = runPyodideHarnessRun(sharedPyodide, q.codeSnippet);
+        expect(qRes.status).toBe('ok');
+      }
+      for (const variant of q.variants ?? []) {
+        if (variant.codeSnippet) {
+          const vRes = runPyodideHarnessRun(sharedPyodide, variant.codeSnippet);
+          expect(vRes.status).toBe('ok');
+        }
+      }
+    }
+
+    for (const r of M01_L01.recallItems) {
+      if (r.codeSnippet) {
+        const rRes = runPyodideHarnessRun(sharedPyodide, r.codeSnippet);
+        expect(rRes.status).toBe('ok');
+      }
+    }
+
+    for (const dq of M01_DIAGNOSTIC.questions) {
+      const dqRes = runPyodideHarnessRun(sharedPyodide, dq.codeSnippet);
+      expect(dqRes.status).toBe('ok');
+      const correctOpt = dq.options.find((o) => o.id === dq.correctOptionId);
+      expect(dqRes.stdout.trim()).toBe(correctOpt?.text);
+    }
   });
 
-  it('verifies all published labs AND v2 variants: starter fails, solution passes 100%', () => {
+  it('verifies M01-L01 top-level labs, v2 variants, and M01-diagnostic (P-9 nan/inf): starter fails, solution passes 100%', () => {
+    for (const lab of M01_L01.independentExercise) {
+      // B3 invariant: M01-L01 labs must be top-level statements only (no def/try/import)
+      expect(lab.starterCode).not.toMatch(/^\s*(def |try:|import )/m);
+      expect(lab.solutionCode).not.toMatch(/^\s*(def |try:|import )/m);
+    }
+
+    // P-9 invariant on diagnostic debugLab
+    expect(M01_DIAGNOSTIC.debugLab.optionalStretch).toBe(true);
+    expect(M01_DIAGNOSTIC.debugLab.tests.some((t) => t.id === 'diag-t5')).toBe(true);
+
     const labs = [...M01_L01.independentExercise, M01_DIAGNOSTIC.debugLab];
 
     for (const lab of labs) {
@@ -403,8 +497,23 @@ describe('M01 Python examples, v1 & v2 variants, and grading probes (Node Pyodid
           const vSol = runPyodideHarnessGrade(sharedPyodide, variant.solutionCode, variant.tests);
           expect(vSol.status).toBe('ok');
           expect(vSol.cases.every((c) => c.passed)).toBe(true);
+          expect(vSol.stdout.trim()).toBe(variant.expectedOutputs[0]);
         }
       }
+    }
+  });
+
+  it('verifies archive/M01-L08-cumulative-parsers.json (nan/+inf/-inf, tare/max_weight, strict bool) under Node Pyodide 0.29.5', () => {
+    expect(ARCHIVED_M01_L08.status).toBe('archived_unpublished');
+    expect(ARCHIVED_M01_L08.archivedLabs).toHaveLength(2);
+
+    for (const lab of ARCHIVED_M01_L08.archivedLabs) {
+      const starterRes = runPyodideHarnessGrade(sharedPyodide, lab.starterCode, lab.tests);
+      expect(starterRes.cases.some((c) => !c.passed)).toBe(true);
+
+      const solRes = runPyodideHarnessGrade(sharedPyodide, lab.solutionCode, lab.tests);
+      expect(solRes.status).toBe('ok');
+      expect(solRes.cases.every((c) => c.passed)).toBe(true);
     }
   });
 

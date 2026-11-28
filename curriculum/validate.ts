@@ -107,6 +107,7 @@ export function validateCurriculum(
   const seenLabIds = new Set<string>();
   const seenQuizIds = new Set<string>();
   const seenRecallIds = new Set<string>();
+  const seenUnderstandingCheckIds = new Set<string>();
   const seenDiagnosticIds = new Set<string>();
   const seenDiagnosticQuestionIds = new Set<string>();
 
@@ -248,6 +249,126 @@ export function validateCurriculum(
 
       if (!lessonObjectiveIds.has(item.objectiveId)) {
         errors.push(`Recall item ${item.id} references unknown objective ${item.objectiveId}`);
+      }
+    }
+
+    if (lesson.understandingChecks) {
+      for (const uc of lesson.understandingChecks) {
+        if (seenUnderstandingCheckIds.has(uc.id)) {
+          errors.push(`Duplicate understandingCheck ID: ${uc.id}`);
+        }
+        seenUnderstandingCheckIds.add(uc.id);
+        if (!lessonObjectiveIds.has(uc.objectiveId)) {
+          errors.push(
+            `Understanding check ${uc.id} references unknown objective ${uc.objectiveId}`,
+          );
+        }
+      }
+    }
+
+    if (lesson.blocks) {
+      const seenBlockIds = new Set<string>();
+      const guidedPracticeIds = new Set(lesson.guidedPractice.map((g) => g.id));
+
+      for (const block of lesson.blocks) {
+        if (seenBlockIds.has(block.id)) {
+          errors.push(`Duplicate block ID ${block.id} in lesson ${lesson.lessonId}`);
+        }
+        seenBlockIds.add(block.id);
+
+        switch (block.type) {
+          case 'objective_card':
+            for (const objId of block.objectivesRef) {
+              if (!lessonObjectiveIds.has(objId)) {
+                errors.push(
+                  `Block ${block.id} (objective_card) references unknown objective ${objId}`,
+                );
+              }
+            }
+            break;
+          case 'prediction_commit':
+            if (block.challengeId !== lesson.predictionChallenge.id) {
+              errors.push(
+                `Block ${block.id} (prediction_commit) references unknown challengeId ${block.challengeId}`,
+              );
+            }
+            break;
+          case 'mechanism_stepper':
+            for (const objId of block.objectiveIds) {
+              if (!lessonObjectiveIds.has(objId)) {
+                errors.push(
+                  `Block ${block.id} (mechanism_stepper) references unknown objective ${objId}`,
+                );
+              }
+            }
+            break;
+          case 'editable_experiment': {
+            for (const objId of block.objectiveIds) {
+              if (!lessonObjectiveIds.has(objId)) {
+                errors.push(
+                  `Block ${block.id} (editable_experiment) references unknown objective ${objId}`,
+                );
+              }
+            }
+            const seenPresetIds = new Set<string>();
+            for (const preset of block.presets) {
+              if (seenPresetIds.has(preset.id)) {
+                errors.push(
+                  `Block ${block.id} (editable_experiment) has duplicate preset ID ${preset.id}`,
+                );
+              }
+              seenPresetIds.add(preset.id);
+            }
+            break;
+          }
+          case 'worked_example':
+            if (block.exampleId !== lesson.workedExample.id) {
+              errors.push(
+                `Block ${block.id} (worked_example) references unknown exampleId ${block.exampleId}`,
+              );
+            }
+            break;
+          case 'guided_scaffold':
+            if (!guidedPracticeIds.has(block.practiceId)) {
+              errors.push(
+                `Block ${block.id} (guided_scaffold) references unknown practiceId ${block.practiceId}`,
+              );
+            }
+            break;
+          case 'independent_lab':
+            if (!labById.has(block.labId)) {
+              errors.push(
+                `Block ${block.id} (independent_lab) references unknown labId ${block.labId}`,
+              );
+            }
+            break;
+          case 'misconception_check':
+            for (const checkId of block.checkIds) {
+              if (!quizById.has(checkId)) {
+                errors.push(
+                  `Block ${block.id} (misconception_check) references unknown checkId ${checkId}`,
+                );
+              }
+            }
+            break;
+          case 'transfer_problem':
+            if (block.transferId !== lesson.transferChallenge.id) {
+              errors.push(
+                `Block ${block.id} (transfer_problem) references unknown transferId ${block.transferId}`,
+              );
+            }
+            break;
+          case 'retrieval_prompt':
+            if (!lessonObjectiveIds.has(block.objectiveId)) {
+              errors.push(
+                `Block ${block.id} (retrieval_prompt) references unknown objective ${block.objectiveId}`,
+              );
+            }
+            break;
+          case 'mission_hook':
+          case 'quick_reference':
+            break;
+        }
       }
     }
 

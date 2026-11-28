@@ -189,7 +189,7 @@ test.describe('AXIOM Sprint 0.1A End-to-End Verification, Probes & Accessibility
     // 5. Lab 1: Keyboard check 4 (separator Arrow keys), H-2 verification, and B-4 Stop after Pass
     await page.goto('/lab/M01-L01-lab1');
     await expect(
-      page.getByRole('heading', { name: /Lab 1: Synthetic Evaluation Score Record Parser/i }),
+      page.getByRole('heading', { name: /Lab 1: Synthetic Evaluation Score Normalization/i }),
     ).toBeVisible();
 
     const separator = page.getByRole('separator', { name: /Adjust split pane width/i });
@@ -200,9 +200,9 @@ test.describe('AXIOM Sprint 0.1A End-to-End Verification, Probes & Accessibility
     await page.keyboard.press('ArrowLeft');
     await expect(separator).toHaveAttribute('aria-valuenow', '52');
 
-    // Starter code fails 3/6 honestly
+    // Starter code fails 1/6 honestly
     await page.getByRole('button', { name: /Run Tests/i }).click();
-    await expect(page.getByText('3/6 Passed')).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText('1/6 Passed')).toBeVisible({ timeout: 45_000 });
 
     // H-2: Solution code passes 6/6 Independent despite earlier Sandbox poisoning
     const solution1 = M01_L01.independentExercise[0].solutionCode;

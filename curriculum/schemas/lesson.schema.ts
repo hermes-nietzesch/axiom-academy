@@ -116,6 +116,7 @@ export const LabDefinitionSchema = z.object({
   tests: z.array(LabTestCaseSchema).min(1),
   contentVersion: z.string().min(1).optional(),
   testVersion: z.string().min(1).optional(),
+  optionalStretch: z.boolean().optional(),
   variants: z.array(LabVariantSchema).optional(),
 });
 
@@ -140,9 +141,16 @@ export const NarrativeBlockSchema = z.object({
     .optional(),
 });
 
+export const MechanismStepperComponentSchema = z.enum([
+  'name_binding_stepper',
+  'type_conversion_playground',
+  'variable_memory_visualizer',
+  'execution_trace_stepper',
+]);
+
 export const VisualBlockSchema = z.object({
   id: z.string().min(1),
-  component: z.enum(['variable_memory_visualizer', 'execution_trace_stepper']),
+  component: MechanismStepperComponentSchema,
   title: z.string().min(1),
   objectiveIds: z.array(z.string().min(1)).min(1),
   instructions: z.string().min(1),
@@ -250,6 +258,141 @@ export const TransferChallengeSchema = z.object({
   successCriteria: z.array(z.string().min(1)).min(1),
 });
 
+export const UnderstandingCheckSchema = z.object({
+  id: z.string().min(1),
+  objectiveId: z.string().min(1),
+  title: z.string().min(1),
+  prompt: z.string().min(1),
+  codeSnippet: z.string().optional(),
+  expectedConcepts: z.array(z.string().min(1)).min(1),
+  rubricHint: z.string().min(1),
+});
+
+export const ExperimentPresetSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  code: z.string().min(1),
+  note: z.string().min(1),
+});
+
+export const MissionHookBlockSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('mission_hook'),
+  title: z.string().min(1),
+  subtitle: z.string().min(1),
+  scenarioCode: z.string().min(1).optional(),
+  expectedShockOutput: z.string().min(1).optional(),
+  narrative: z.array(z.string().min(1)).min(1),
+  tracebackPreview: z
+    .object({
+      code: z.string().min(1),
+      errorLine: z.string().min(1),
+      explanation: z.string().min(1),
+    })
+    .optional(),
+});
+
+export const ObjectiveCardBlockSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('objective_card'),
+  title: z.string().min(1),
+  objectivesRef: z.array(z.string().min(1)).min(1),
+});
+
+export const PredictionCommitBlockSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('prediction_commit'),
+  challengeId: z.string().min(1),
+});
+
+export const MechanismStepperBlockSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('mechanism_stepper'),
+  title: z.string().min(1),
+  objectiveIds: z.array(z.string().min(1)).min(1),
+  component: MechanismStepperComponentSchema,
+  instructions: z.string().min(1),
+  defaultScenarioId: z.string().min(1),
+});
+
+export const EditableExperimentBlockSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('editable_experiment'),
+  title: z.string().min(1),
+  objectiveIds: z.array(z.string().min(1)).min(1),
+  prompt: z.string().min(1),
+  presets: z.array(ExperimentPresetSchema).min(1),
+  starterCode: z.string().min(1),
+});
+
+export const WorkedExampleBlockSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('worked_example'),
+  exampleId: z.string().min(1),
+});
+
+export const GuidedScaffoldBlockSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('guided_scaffold'),
+  practiceId: z.string().min(1),
+});
+
+export const IndependentLabBlockSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('independent_lab'),
+  labId: z.string().min(1),
+});
+
+export const MisconceptionCheckBlockSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('misconception_check'),
+  title: z.string().min(1),
+  checkIds: z.array(z.string().min(1)).min(1),
+});
+
+export const TransferProblemBlockSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('transfer_problem'),
+  transferId: z.string().min(1),
+});
+
+export const RetrievalPromptBlockSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('retrieval_prompt'),
+  title: z.string().min(1),
+  objectiveId: z.string().min(1),
+  prompt: z.string().min(1),
+  codeSnippet: z.string().optional(),
+  expectedConcepts: z.array(z.string().min(1)).min(1),
+  rubricHint: z.string().min(1),
+});
+
+export const QuickReferenceBlockSchema = z.object({
+  id: z.string().min(1),
+  type: z.literal('quick_reference'),
+  title: z.string().min(1),
+  nextLessonPreview: z.object({
+    lessonId: z.string().min(1),
+    title: z.string().min(1),
+    teaser: z.string().min(1),
+  }),
+});
+
+export const InstructionalBlockSchema = z.discriminatedUnion('type', [
+  MissionHookBlockSchema,
+  ObjectiveCardBlockSchema,
+  PredictionCommitBlockSchema,
+  MechanismStepperBlockSchema,
+  EditableExperimentBlockSchema,
+  WorkedExampleBlockSchema,
+  GuidedScaffoldBlockSchema,
+  IndependentLabBlockSchema,
+  MisconceptionCheckBlockSchema,
+  TransferProblemBlockSchema,
+  RetrievalPromptBlockSchema,
+  QuickReferenceBlockSchema,
+]);
+
 export const LessonPackSchema = z.object({
   moduleId: ModuleIdSchema,
   lessonId: z.string().min(1),
@@ -269,6 +412,8 @@ export const LessonPackSchema = z.object({
   misconceptionChecks: z.array(MisconceptionCheckSchema).min(1),
   recallItems: z.array(RecallItemSchema).min(1),
   transferChallenge: TransferChallengeSchema,
+  understandingChecks: z.array(UnderstandingCheckSchema).optional(),
+  blocks: z.array(InstructionalBlockSchema).min(1).optional(),
   summary: z.object({
     keyTakeaways: z.array(z.string().min(1)).min(1),
     quickReference: z.array(
@@ -337,3 +482,7 @@ export type RecallItem = z.infer<typeof RecallItemSchema>;
 export type DiagnosticPack = z.infer<typeof DiagnosticPackSchema>;
 export type MisconceptionCheck = z.infer<typeof MisconceptionCheckSchema>;
 export type MisconceptionCheckVariant = z.infer<typeof MisconceptionCheckVariantSchema>;
+export type MechanismStepperComponent = z.infer<typeof MechanismStepperComponentSchema>;
+export type UnderstandingCheck = z.infer<typeof UnderstandingCheckSchema>;
+export type ExperimentPreset = z.infer<typeof ExperimentPresetSchema>;
+export type InstructionalBlock = z.infer<typeof InstructionalBlockSchema>;

@@ -1,9 +1,9 @@
 {
   "diagnosticId": "M01-diagnostic",
   "moduleId": "M01",
-  "version": "0.1.0",
-  "title": "M01 Baseline Diagnostic — Tracing, Types & Debugging",
-  "summary": "A short formative check before Lesson 01. Predict outputs by hand and repair one broken evaluation-score helper. Results guide your study pace; nothing is locked behind a gate.",
+  "version": "0.2.0",
+  "title": "M01 Baseline Diagnostic — Tracing, Types & Optional Stretch Debug",
+  "summary": "A short formative check before Lesson 01. Predict outputs by hand on 3 trace prompts, plus an optional stretch debugging task (not a prerequisite for Lesson 01). Nothing is locked behind a gate.",
   "estimateMinutes": 10,
   "questions": [
     {
@@ -30,7 +30,7 @@
         }
       ],
       "correctOptionId": "b",
-      "explanation": "In Python, `score_b = score_a` binds the name `score_b` to the integer object `72`, not to the variable name `score_a`. Reassigning `score_a = score_a + 8` creates a new integer `80` and rebinds `score_a` to it, leaving `score_b` bound to `72`."
+      "explanation": "In Python, `score_b = score_a` binds the name `score_b` to `72`, not to the variable name `score_a`. Reassigning `score_a = score_a + 8` binds `score_a` to `80`, leaving `score_b` bound to `72`."
     },
     {
       "id": "M01-DIAG-Q2",
@@ -87,21 +87,22 @@
   ],
   "debugLab": {
     "id": "M01-diag-debug",
-    "title": "Diagnostic Debug Task: Repair the Score Delta Calculator",
+    "title": "Optional Stretch Debug Task (Non-Prerequisite): Repair the Score Delta Calculator",
     "environment": "browser",
     "estimatedMinutes": 5,
     "objectiveIds": ["M01.L01.OBJ2", "M01.L01.OBJ5"],
-    "contextLabel": "Fictional Evaluation Score Records · Diagnostic",
-    "prompt": "The helper `compute_batch_delta(baseline_str, candidate_str)` below is meant to compute `candidate - baseline` as a rounded `float` and flag whether the candidate improved (`candidate > baseline`). Right now it contains a string-vs-float type bug and fails on whitespace or invalid strings. Fix it so all deterministic tests pass.",
+    "contextLabel": "Optional Stretch · Non-Prerequisite · Fictional Evaluation Score Records",
+    "optionalStretch": true,
+    "prompt": "Optional stretch task (you may skip straight to Lesson 01 at any time — functions and `try`/`except` are taught later in M01). Repair `compute_batch_delta(baseline_str, candidate_str)` so it parses finite `float` values, avoids string concatenation/lexicographic comparison bugs, and handles invalid inputs such as `\"N/A\"`, `\"nan\"`, and `\"inf\"` safely.",
     "requirements": [
-      "Convert both `baseline_str` and `candidate_str` safely with `.strip()` and `float(...)` inside `try ... except ValueError`.",
-      "If either input is invalid (cannot convert to float) or blank, return `{\"valid\": False, \"delta\": None, \"improved\": False}`.",
-      "For valid inputs, compute `delta = round(candidate - baseline, 2)` as a `float` and `improved = candidate > baseline` as a `bool`.",
+      "Optional stretch (non-prerequisite): convert both `baseline_str` and `candidate_str` safely with `float(...)` inside `try ... except (ValueError, TypeError)` (rejecting `bool` inputs, blank text, and non-finite `nan`/`inf` values via `math.isfinite`).",
+      "If either input is invalid or non-finite, return `{\"valid\": False, \"delta\": None, \"improved\": False}`.",
+      "For valid finite inputs, compute `delta = round(candidate - baseline, 2)` as a `float` and `improved = candidate > baseline` as a `bool`.",
       "Return `{\"valid\": True, \"delta\": delta, \"improved\": improved}`."
     ],
-    "starterCode": "def compute_batch_delta(baseline_str, candidate_str):\n    # BUG 1: subtracting or comparing raw strings breaks or misleads\n    # BUG 2: malformed inputs like \"N/A\" crash with ValueError\n    delta = candidate_str + baseline_str\n    improved = candidate_str > baseline_str\n    return {\n        \"valid\": True,\n        \"delta\": delta,\n        \"improved\": improved,\n    }\n\nprint(compute_batch_delta(\"74.5\", \"81.0\"))\n",
-    "solutionCode": "def compute_batch_delta(baseline_str, candidate_str):\n    try:\n        baseline = float(str(baseline_str).strip())\n        candidate = float(str(candidate_str).strip())\n    except (ValueError, TypeError):\n        return {\n            \"valid\": False,\n            \"delta\": None,\n            \"improved\": False,\n        }\n\n    delta = round(candidate - baseline, 2)\n    improved = candidate > baseline\n    return {\n        \"valid\": True,\n        \"delta\": delta,\n        \"improved\": improved,\n    }\n\nprint(compute_batch_delta(\"74.5\", \"81.0\"))\n",
-    "solutionExplanation": "Converting both stripped inputs inside `try/except ValueError` guarantees arithmetic happens on `float` values (`81.0 - 74.5 == 6.5`) rather than lexicographic string comparison (where `'9.5' > '81.0'` would wrongly be True!) and catches malformed records like `'N/A'` without crashing.",
+    "starterCode": "def compute_batch_delta(baseline_str, candidate_str):\n    # BUG 1: '+' concatenates strings and '>' compares text lexicographically instead of numerically\n    # BUG 2: malformed inputs like \"N/A\" silently concatenate instead of being flagged invalid (and float(\"N/A\") raises ValueError unless caught)\n    delta = candidate_str + baseline_str\n    improved = candidate_str > baseline_str\n    return {\n        \"valid\": True,\n        \"delta\": delta,\n        \"improved\": improved,\n    }\n\nprint(compute_batch_delta(\"74.5\", \"81.0\"))\n",
+    "solutionCode": "import math\n\ndef compute_batch_delta(baseline_str, candidate_str):\n    if isinstance(baseline_str, bool) or isinstance(candidate_str, bool):\n        return {\"valid\": False, \"delta\": None, \"improved\": False}\n    try:\n        baseline = float(baseline_str)\n        candidate = float(candidate_str)\n    except (ValueError, TypeError):\n        return {\n            \"valid\": False,\n            \"delta\": None,\n            \"improved\": False,\n        }\n\n    if not (math.isfinite(baseline) and math.isfinite(candidate)):\n        return {\n            \"valid\": False,\n            \"delta\": None,\n            \"improved\": False,\n        }\n\n    delta = round(candidate - baseline, 2)\n    improved = candidate > baseline\n    return {\n        \"valid\": True,\n        \"delta\": delta,\n        \"improved\": improved,\n    }\n\nprint(compute_batch_delta(\"74.5\", \"81.0\"))\n",
+    "solutionExplanation": "Converting both inputs with `float(...)` inside `try/except (ValueError, TypeError)` and verifying `math.isfinite(...)` ensures arithmetic happens on finite `float` values (`81.0 - 74.5 == 6.5`), avoids lexicographic string comparison (`'9.5' > '81.0'`), and rejects `'N/A'`, `'nan'`, `'inf'`, and booleans safely.",
     "commonErrors": [
       {
         "symptom": "String comparison `'9.5' > '81.0'` returns True",
@@ -111,13 +112,18 @@
       {
         "symptom": "ValueError: could not convert string to float: 'N/A'",
         "cause": "Calling `float()` without catching `ValueError`.",
-        "fix": "Wrap conversion in `try: ... except ValueError:` and return the invalid record dictionary."
+        "fix": "Wrap conversion in `try: ... except (ValueError, TypeError):` and return the invalid record dictionary."
+      },
+      {
+        "symptom": "`float('nan')` or `float('inf')` slips past `try/except ValueError`",
+        "cause": "Python parses `'nan'`, `'inf'`, and `'-inf'` as special float values without raising `ValueError`.",
+        "fix": "Check `math.isfinite(baseline) and math.isfinite(candidate)` after `float(...)`."
       }
     ],
     "hintLadder": [
-      "Start by stripping whitespace and converting inside a `try: ... except ValueError:` block: `baseline = float(str(baseline_str).strip())`.",
-      "In the `except` block, return `{\"valid\": False, \"delta\": None, \"improved\": False}` immediately.",
-      "When both floats parse, compute `delta = round(candidate - baseline, 2)` and `improved = candidate > baseline`."
+      "Start by converting inside `try ... except (ValueError, TypeError):`: `baseline = float(baseline_str)` and `candidate = float(candidate_str)` (`float()` ignores surrounding whitespace natively).",
+      "Check `math.isfinite(baseline) and math.isfinite(candidate)` so `'nan'` and `'inf'` return `{\"valid\": False, \"delta\": None, \"improved\": False}`.",
+      "When both finite floats parse, compute `delta = round(candidate - baseline, 2)` and `improved = candidate > baseline`."
     ],
     "resourceLimits": {
       "timeoutMs": 5000,
@@ -126,8 +132,8 @@
     "expectedOutputs": [
       "{'valid': True, 'delta': 6.5, 'improved': True}"
     ],
-    "contentVersion": "0.1.0",
-    "testVersion": "0.1.0",
+    "contentVersion": "0.2.0",
+    "testVersion": "0.2.0",
     "tests": [
       {
         "id": "diag-t1",
@@ -139,7 +145,7 @@
         "id": "diag-t2",
         "label": "Avoids lexicographic string comparison trap ('9.5' vs '81.0')",
         "code": "res = compute_batch_delta(\"81.0\", \" 9.5 \")\nassert res == {\"valid\": True, \"delta\": -71.5, \"improved\": False}, f\"Got {res}\"",
-        "hintOnFail": "As strings '9.5' > '81.0' is True! Convert to float with .strip() before comparing."
+        "hintOnFail": "As strings '9.5' > '81.0' is True! Convert to float before comparing."
       },
       {
         "id": "diag-t3",
@@ -152,12 +158,18 @@
         "label": "Handles malformed string safely without crashing",
         "code": "res = compute_batch_delta(\"80.0\", \"N/A\")\nassert res == {\"valid\": False, \"delta\": None, \"improved\": False}, f\"Got {res}\"",
         "hintOnFail": "Catch ValueError around float(...) and return valid=False, delta=None, improved=False."
+      },
+      {
+        "id": "diag-t5",
+        "label": "Rejects non-finite strings ('nan', 'inf', '-inf') safely",
+        "code": "for bad in (\"nan\", \"inf\", \"-inf\"):\n    res = compute_batch_delta(\"80.0\", bad)\n    assert res == {\"valid\": False, \"delta\": None, \"improved\": False}, f\"Should reject {bad!r}, got {res}\"",
+        "hintOnFail": "Check math.isfinite(baseline) and math.isfinite(candidate) after float()."
       }
     ]
   },
   "recommendations": {
     "strongThreshold": 0.75,
-    "strongNote": "Strong baseline intuition. Move directly through Lesson 01's visual memory model, complete the two independent labs without hints to lock in objective mastery, and note how fast your spaced review intervals adapt.",
-    "developingNote": "Good starting point. Work carefully through Lesson 01's Predict-Before-Reveal challenge and step through both the Variable Memory Visualizer and Execution Trace Stepper before starting the labs."
+    "strongNote": "Strong baseline intuition. Move directly into Lesson 01's interactive name-binding and type-conversion instruments, then complete the two top-level labs without hints.",
+    "developingNote": "Good starting point. Work carefully through Lesson 01's Predict-Before-Reveal challenge and both interactive instruments before starting the labs. Note that the diagnostic debugging task above is an optional stretch exercise, not a prerequisite for Lesson 01."
   }
 }

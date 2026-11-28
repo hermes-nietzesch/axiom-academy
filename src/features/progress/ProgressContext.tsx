@@ -213,7 +213,14 @@ export function computeNextAction(
     const lessonPrereqsSatisfied = lesson.prerequisites.every((prereq) => {
       const matchingLesson = PUBLISHED_LESSONS.find((l) => l.lessonId === prereq);
       if (!matchingLesson) return true; // Advisory label such as diagnostic recommendation
-      return completedLessonIds.has(matchingLesson.lessonId);
+      return (
+        completedLessonIds.has(matchingLesson.lessonId) ||
+        matchingLesson.objectives.every(
+          (obj) =>
+            getEffectiveObjectiveStatus(state.objectives[obj.id], nowIso) === 'demonstrated' &&
+            !state.objectives[obj.id]?.needsReview,
+        )
+      );
     });
 
     if (!lessonPrereqsSatisfied) continue;

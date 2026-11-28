@@ -41,7 +41,7 @@ export function PredictionChallenge({
       <h2 id="prediction-heading">{challenge.title}</h2>
       <p style={{ fontSize: '0.94rem' }}>{challenge.prompt}</p>
 
-      <pre style={{ marginBottom: 'var(--space-4)' }}>
+      <pre tabIndex={0} aria-label="Prediction code snippet" style={{ marginBottom: 'var(--space-4)' }}>
         <code>{challenge.code}</code>
       </pre>
 
