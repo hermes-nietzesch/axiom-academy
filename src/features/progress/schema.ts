@@ -65,7 +65,7 @@ export const EvidenceRecordSchema = z.object({
 
 export const RuntimeEventSchema = z.object({
   id: z.string().min(1).optional(),
-  kind: z.enum(['stopped', 'timeout', 'init_error', 'worker_error']),
+  kind: z.enum(['stopped', 'timeout', 'init_error', 'worker_error', 'integrity_flagged']),
   itemId: z.string().min(1),
   timestamp: z.string().min(1),
   detail: z.string(),
@@ -214,9 +214,18 @@ export const AxiomProgressStateV1Schema = z.object({
   notes: z.record(z.string(), z.string()),
 });
 
+export const UnderstandingCheckAttemptSchema = z.object({
+  checkId: z.string().min(1),
+  objectiveId: z.string().min(1),
+  selectedOptionId: z.string().min(1),
+  correct: z.boolean(),
+  timestamp: z.string().min(1),
+});
+
 export const AxiomProgressStateSchema = z.object({
   schemaVersion: z.literal(2),
   updatedAt: z.string().min(1),
+  assessmentSeed: z.string().min(8).optional(),
   preferences: z.object({
     theme: z.enum(['dark', 'light']),
     reducedMotion: z.boolean(),
@@ -226,11 +235,26 @@ export const AxiomProgressStateSchema = z.object({
   labs: z.record(z.string(), LabProgressSchema),
   predictions: z.record(z.string(), PredictionAttemptSchema),
   quizzes: z.record(z.string(), QuizAttemptSchema),
+  understandingChecks: z.record(z.string(), UnderstandingCheckAttemptSchema).optional(),
   evidenceRecords: z.array(EvidenceRecordSchema),
   runtimeEvents: z.array(RuntimeEventSchema),
   reviewHistory: z.array(ReviewHistoryEntrySchema),
   notes: z.record(z.string(), z.string()),
 });
+
+export function createAssessmentSeed(): string {
+  if (typeof crypto !== 'undefined') {
+    if (typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+    if (typeof crypto.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  }
+  return `seed-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export function createInitialProgressState(
   now = new Date().toISOString(),
@@ -238,6 +262,7 @@ export function createInitialProgressState(
   return {
     schemaVersion: 2,
     updatedAt: now,
+    assessmentSeed: createAssessmentSeed(),
     preferences: {
       theme: 'light',
       reducedMotion: false,
@@ -247,6 +272,7 @@ export function createInitialProgressState(
     labs: {},
     predictions: {},
     quizzes: {},
+    understandingChecks: {},
     evidenceRecords: [],
     runtimeEvents: [],
     reviewHistory: [],
@@ -321,6 +347,8 @@ function normalizeV2State(parsed: z.infer<typeof AxiomProgressStateSchema>): Axi
   }
   return {
     ...parsed,
+    assessmentSeed: parsed.assessmentSeed ?? createAssessmentSeed(),
+    understandingChecks: parsed.understandingChecks ?? {},
     labs,
     quizzes,
   };
@@ -429,12 +457,14 @@ export function migrateV1ToV2(raw: unknown): AxiomProgressState {
   return {
     schemaVersion: 2,
     updatedAt: v1.updatedAt,
+    assessmentSeed: createAssessmentSeed(),
     preferences: v1.preferences,
     diagnostic: v1.diagnostic,
     objectives,
     labs,
     predictions: v1.predictions,
     quizzes,
+    understandingChecks: {},
     // Never fabricate evidenceRecords during v1 -> v2 migration
     evidenceRecords: [],
     runtimeEvents: [],

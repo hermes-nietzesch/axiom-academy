@@ -65,12 +65,17 @@ test.describe('AXIOM Sprint 0.1D — Enlarged Illustrations, Expanded Mode, Acti
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/learn/M01/M01-L01');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    // Wait for lesson hydration before reading sidebar open/expanded state (N-6)
+    await expect(page.getByRole('heading', { name: "The Machine's Language" })).toBeVisible();
 
     // 1. Simplified chapter sidebar with intuitive beginner-friendly navSubtitle + progressive disclosure objectives
+    const chaptersToggle = page.getByRole('button', { name: 'Chapters' });
+    await expect(chaptersToggle).toBeVisible();
     const sidebar = page.locator('#lesson-chapter-sidebar');
-    if (!(await sidebar.isVisible())) {
-      await page.getByRole('button', { name: 'Chapters' }).click();
+    if ((await chaptersToggle.getAttribute('aria-expanded')) !== 'true') {
+      await chaptersToggle.click();
     }
+    await expect(chaptersToggle).toHaveAttribute('aria-expanded', 'true');
     await expect(sidebar).toBeVisible();
     await expect(sidebar).toContainText('Why can "9" > "81" be True?');
     await expect(sidebar).toContainText('What really happens when you change a variable?');
@@ -107,6 +112,10 @@ test.describe('AXIOM Sprint 0.1D — Enlarged Illustrations, Expanded Mode, Acti
     await expect(instC).toHaveAttribute('data-expanded', 'true');
     await expect(instC).toHaveAttribute('role', 'dialog');
     await expect(instC.getByTestId('program-execution-step-counter')).toContainText('Step 3 / 8');
+    // Wait for active CSS transitions/animations to settle before running Axe contrast checks (N-6)
+    await page.evaluate(() =>
+      Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))),
+    );
     await runAxeCheck(page, 'Illustration C Expanded Light', instC);
 
     await instC.getByRole('button', { name: /Jump to step 8 of 8/i }).click();

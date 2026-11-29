@@ -226,7 +226,18 @@ function ObjectiveCardView({
                   <InlineCodeText text={obj.observableSkill} />
                 </div>
               </div>
-              <span className={`badge ${badgeCls}`}>{status.replace('_', ' ')}</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', alignItems: 'center' }}>
+                <span className={`badge ${badgeCls}`}>{status.replace('_', ' ')}</span>
+                {state.objectives[obj.id]?.historicalAttainment && (
+                  <span className="badge badge-pass">historical attainment</span>
+                )}
+                {state.objectives[obj.id]?.legacyUnverified && (
+                  <span className="badge badge-amber">legacy unverified</span>
+                )}
+                {state.objectives[obj.id]?.needsReview && (
+                  <span className="badge badge-fail">revision recommended</span>
+                )}
+              </div>
             </li>
           );
         })}
@@ -395,7 +406,12 @@ function WorkedExampleView({
       </div>
 
       <h3>Line-by-Line Walkthrough</h3>
-      <div className="data-table-wrap">
+      <div
+        className="data-table-wrap"
+        tabIndex={0}
+        role="region"
+        aria-label={`${example.title} line-by-line walkthrough table`}
+      >
         <table className="data-table">
           <thead>
             <tr>
@@ -705,7 +721,13 @@ function QuickReferenceView({
         ))}
       </ul>
 
-      <div className="data-table-wrap" style={{ marginTop: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
+      <div
+        className="data-table-wrap"
+        tabIndex={0}
+        role="region"
+        aria-label="Lesson quick reference table"
+        style={{ marginTop: 'var(--space-4)', marginBottom: 'var(--space-5)' }}
+      >
         <table className="data-table">
           <thead>
             <tr>
@@ -979,6 +1001,7 @@ export function BlockRenderer({
               codeSnippet={block.codeSnippet}
               expectedConcepts={block.expectedConcepts}
               rubricHint={block.rubricHint}
+              mechanismCheck={block.mechanismCheck}
             />
           </div>
         );

@@ -58,7 +58,12 @@ export interface EvidenceRecord {
   earlyPractice?: boolean;
 }
 
-export type RuntimeEventKind = 'stopped' | 'timeout' | 'init_error' | 'worker_error';
+export type RuntimeEventKind =
+  | 'stopped'
+  | 'timeout'
+  | 'init_error'
+  | 'worker_error'
+  | 'integrity_flagged';
 
 export interface RuntimeEvent {
   id?: string;
@@ -227,9 +232,19 @@ export interface AxiomProgressStateV1 {
   notes: Record<string, string>;
 }
 
+export interface UnderstandingCheckAttempt {
+  checkId: string;
+  objectiveId: string;
+  selectedOptionId: string;
+  correct: boolean;
+  timestamp: string;
+}
+
 export interface AxiomProgressState {
   schemaVersion: 2;
   updatedAt: string;
+  /** Persistent cryptographic seed for deterministic per-learner option shuffling (B-3). */
+  assessmentSeed?: string;
   preferences: {
     theme: ThemeMode;
     reducedMotion: boolean;
@@ -239,6 +254,7 @@ export interface AxiomProgressState {
   labs: Record<string, LabProgress>;
   predictions: Record<string, PredictionAttempt>;
   quizzes: Record<string, QuizAttempt>;
+  understandingChecks?: Record<string, UnderstandingCheckAttempt>;
   evidenceRecords: EvidenceRecord[];
   runtimeEvents: RuntimeEvent[];
   reviewHistory: ReviewHistoryEntry[];

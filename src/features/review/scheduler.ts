@@ -1,3 +1,4 @@
+import { getObjectiveById } from '@curriculum/index';
 import type {
   EvidenceRequirements,
   RecallItem,
@@ -27,6 +28,13 @@ export const COMPETENCY_DIMENSIONS: CompetencyDimension[] = [
   'implementation',
   'transfer',
   'retention',
+];
+
+export const CORE_COMPETENCY_DIMENSIONS: CompetencyDimension[] = [
+  'recognition',
+  'understanding',
+  'implementation',
+  'transfer',
 ];
 
 export function createEmptyDimensions(): CompetencyDimensionsStatus {
@@ -68,11 +76,34 @@ export function addDaysIso(isoTimestamp: string, days: number): string {
   return new Date(baseMs + days * MS_PER_DAY).toISOString();
 }
 
+export function getRequiredCoreDimensions(
+  requirements?: EvidenceRequirements,
+): CompetencyDimension[] {
+  if (!requirements) return [];
+  return CORE_COMPETENCY_DIMENSIONS.filter((dim) => Boolean(requirements[dim]));
+}
+
+export function areRequiredCoreDimensionsMet(
+  dimensions: CompetencyDimensionsStatus,
+  requirements?: EvidenceRequirements,
+): boolean {
+  const requiredCore = getRequiredCoreDimensions(requirements);
+  if (requiredCore.length === 0) {
+    // Fallback when called on an ad-hoc objective without published curriculum metadata:
+    // recognition alone or self-reported retention alone never suffices.
+    return Boolean(dimensions.implementation || dimensions.transfer);
+  }
+  return requiredCore.every((dim) => Boolean(dimensions[dim]));
+}
+
 export interface DerivedObjectiveCompetency {
   dimensions: CompetencyDimensionsStatus;
   requiredDimensions: CompetencyDimension[];
+  requiredCoreDimensions: CompetencyDimension[];
   satisfiedRequired: CompetencyDimension[];
   missingRequired: CompetencyDimension[];
+  requiredCoreMet: boolean;
+  retentionVerified: boolean;
   allRequiredMet: boolean;
   independentDeterministicPasses: number;
   assistedPasses: number;
@@ -84,7 +115,8 @@ export interface DerivedObjectiveCompetency {
  * Derives the 5 boolean competency dimensions per objective strictly from
  * append-only EvidenceRecord entries and objective evidenceRequirements.
  * Diagnostic records calibrate only (M-6) and never satisfy lesson dimensions.
- * Self-reported recall updates `retention` ONLY and never satisfies `implementation` (M-2, S-E, S-F).
+ * Self-reported recall updates `retention` ONLY and never satisfies
+ * recognition/understanding/implementation/transfer (M-2, N-4).
  */
 export function deriveObjectiveCompetency(
   objectiveId: string,
@@ -92,6 +124,8 @@ export function deriveObjectiveCompetency(
   requirements?: EvidenceRequirements,
   existingProgress?: ObjectiveProgress,
 ): DerivedObjectiveCompetency {
+  const resolvedReq =
+    requirements ?? getObjectiveById(objectiveId)?.objective.evidenceRequirements;
   const dimensions = createEmptyDimensions();
   const objRecords = evidenceRecords.filter((r) => r.objectiveIds.includes(objectiveId));
   const nonDiag = objRecords.filter((r) => r.mode !== 'diagnostic');
@@ -100,8 +134,8 @@ export function deriveObjectiveCompetency(
   let assistedPasses = 0;
   let selfReportedRetentionCount = 0;
 
-  // Track latest assessment-level implementation/transfer failure vs subsequent independent pass
   let implementationInvalidated = Boolean(existingProgress?.implementationInvalidated);
+  let transferInvalidated = false;
 
   for (const record of nonDiag) {
     if (record.source === 'self_reported') {
@@ -134,6 +168,7 @@ export function deriveObjectiveCompetency(
         if (!record.assisted) {
           dimensions.transfer = true;
           independentDeterministicPasses += 1;
+          transferInvalidated = false;
         }
       } else if (record.evidenceType === 'retention') {
         dimensions.retention = true;
@@ -143,10 +178,11 @@ export function deriveObjectiveCompetency(
         record.mode === 'assessment' &&
         (record.evidenceType === 'implementation' || record.evidenceType === 'transfer')
       ) {
-        implementationInvalidated = true;
         if (record.evidenceType === 'implementation') {
+          implementationInvalidated = true;
           dimensions.implementation = false;
         } else {
+          transferInvalidated = true;
           dimensions.transfer = false;
         }
       } else if (record.mode === 'review' && record.evidenceType === 'retention') {
@@ -158,19 +194,30 @@ export function deriveObjectiveCompetency(
   if (implementationInvalidated) {
     dimensions.implementation = false;
   }
+  if (transferInvalidated) {
+    dimensions.transfer = false;
+  }
 
-  const requiredDimensions: CompetencyDimension[] = requirements
-    ? COMPETENCY_DIMENSIONS.filter((dim) => Boolean(requirements[dim]))
+  const requiredDimensions: CompetencyDimension[] = resolvedReq
+    ? COMPETENCY_DIMENSIONS.filter((dim) => Boolean(resolvedReq[dim]))
     : COMPETENCY_DIMENSIONS.filter((dim) => dimensions[dim]);
+  const requiredCoreDimensions = getRequiredCoreDimensions(resolvedReq);
 
   const satisfiedRequired = requiredDimensions.filter((dim) => dimensions[dim]);
   const missingRequired = requiredDimensions.filter((dim) => !dimensions[dim]);
+  const requiredCoreMet =
+    !existingProgress?.legacyUnverified &&
+    areRequiredCoreDimensionsMet(dimensions, resolvedReq);
+  const retentionVerified = dimensions.retention;
 
   return {
     dimensions,
     requiredDimensions,
+    requiredCoreDimensions,
     satisfiedRequired,
     missingRequired,
+    requiredCoreMet,
+    retentionVerified,
     allRequiredMet: requiredDimensions.length > 0 && missingRequired.length === 0,
     independentDeterministicPasses,
     assistedPasses,
@@ -180,7 +227,8 @@ export function deriveObjectiveCompetency(
 }
 
 /**
- * Computes effective mastery status including whether an active review is due.
+ * Computes canonical verified objective mastery status, excluding legacy-unverified records (B-2, N-7)
+ * and unverified single-dimension passes, while surfacing due review reminders.
  */
 export function getEffectiveObjectiveStatus(
   progress: ObjectiveProgress | undefined,
@@ -188,6 +236,19 @@ export function getEffectiveObjectiveStatus(
 ): ObjectiveMasteryStatus {
   if (!progress || progress.status === 'unattempted') {
     return 'unattempted';
+  }
+  // N-7 / B-2: Migrated v1 legacy records lack v2 verified evidence and must never inflate verified totals.
+  if (progress.legacyUnverified) {
+    return 'learning';
+  }
+  if (progress.needsReview || progress.implementationInvalidated) {
+    return 'learning';
+  }
+  if (progress.dimensions) {
+    const req = getObjectiveById(progress.objectiveId)?.objective.evidenceRequirements;
+    if (!areRequiredCoreDimensionsMet(progress.dimensions, req)) {
+      return 'learning';
+    }
   }
   if (
     progress.status === 'demonstrated' &&
@@ -200,9 +261,11 @@ export function getEffectiveObjectiveStatus(
 }
 
 /**
- * Updates objective mastery after a lab, quiz, or assessment attempt.
+ * Updates objective mastery after a lab, quiz, or mechanism-explanation assessment.
  * - Diagnostic attempts calibrate only and NEVER award mastery (M-6).
- * - Failed practice runs NEVER demote prior demonstrated mastery (M-1).
+ * - Mastery (`demonstrated`) is STRICTLY derived from accumulated required core dimensions (B-2),
+ *   NEVER from a single recognition MCQ or single unassisted exercise when other dimensions remain unmet.
+ * - Failed practice runs NEVER demote prior demonstrated mastery (B-4, M-1).
  * - Only a failed fresh assessment variant sets `needsReview: true` with explicit reason while preserving `historicalAttainment`.
  */
 export function recordObjectivePractice(
@@ -216,6 +279,7 @@ export function recordObjectivePractice(
     mode?: EvidenceMode;
     evidenceType?: CompetencyDimension;
     source?: EvidenceSource;
+    requirements?: EvidenceRequirements;
     nowIso?: string;
   },
 ): ObjectiveProgress {
@@ -224,6 +288,8 @@ export function recordObjectivePractice(
   const mode = params.mode ?? 'practice';
   const evidenceType = params.evidenceType ?? 'implementation';
   const source = params.source ?? 'deterministic';
+  const requirements =
+    params.requirements ?? getObjectiveById(params.objectiveId)?.objective.evidenceRequirements;
 
   // M-6: Diagnostic records calibrate only; never award lesson objective mastery
   if (mode === 'diagnostic') {
@@ -238,12 +304,19 @@ export function recordObjectivePractice(
   const prevDims = base.dimensions ?? createEmptyDimensions();
 
   const updatedDims: CompetencyDimensionsStatus = { ...prevDims };
+  let implementationInvalidated = Boolean(base.implementationInvalidated);
+
   if (params.passed && !isSelfReported) {
     if (evidenceType === 'recognition' || evidenceType === 'understanding') {
       updatedDims[evidenceType] = true;
-    } else if (evidenceType === 'implementation' || evidenceType === 'transfer') {
+    } else if (evidenceType === 'implementation') {
       if (!isAssisted) {
-        updatedDims[evidenceType] = true;
+        updatedDims.implementation = true;
+        implementationInvalidated = false;
+      }
+    } else if (evidenceType === 'transfer') {
+      if (!isAssisted) {
+        updatedDims.transfer = true;
       }
     } else if (evidenceType === 'retention') {
       updatedDims.retention = true;
@@ -252,30 +325,41 @@ export function recordObjectivePractice(
     updatedDims.retention = true;
   }
 
-  const hadPriorAttainment =
-    Boolean(base.historicalAttainment) ||
-    base.status === 'demonstrated' ||
-    base.independentPasses > 0;
+  const hadPriorAttainment = Boolean(base.historicalAttainment);
 
   if (independentPass) {
+    const stillNeedsReview =
+      evidenceType === 'implementation' || evidenceType === 'transfer'
+        ? false
+        : Boolean(base.needsReview);
+    const coreMet =
+      !stillNeedsReview &&
+      areRequiredCoreDimensionsMet(updatedDims, requirements);
+
     const existingStep = Math.max(
       0,
       Math.min(base.reviewStepIndex, REVIEW_INTERVALS_DAYS.length - 1),
     );
-    const hasActiveSchedule = base.nextReviewAt !== null && hadPriorAttainment;
+    const hasActiveSchedule = base.nextReviewAt !== null;
     const nextStep = hasActiveSchedule ? existingStep : 0;
-    const nextReviewAt = hasActiveSchedule
-      ? base.nextReviewAt
-      : addDaysIso(nowIso, REVIEW_INTERVALS_DAYS[0]);
+    const nextReviewAt = coreMet
+      ? hasActiveSchedule
+        ? base.nextReviewAt
+        : addDaysIso(nowIso, REVIEW_INTERVALS_DAYS[0])
+      : base.nextReviewAt;
 
     return {
       ...base,
-      status: 'demonstrated',
-      historicalAttainment: true,
-      currentReadiness: 'demonstrated',
-      needsReview: false,
-      needsReviewReason: null,
-      implementationInvalidated: false,
+      status: coreMet ? 'demonstrated' : 'learning',
+      historicalAttainment: hadPriorAttainment || coreMet,
+      currentReadiness: stillNeedsReview
+        ? 'needs_review'
+        : coreMet
+          ? 'demonstrated'
+          : 'learning',
+      needsReview: stillNeedsReview,
+      needsReviewReason: stillNeedsReview ? base.needsReviewReason ?? null : null,
+      implementationInvalidated,
       legacyUnverified: false,
       dimensions: updatedDims,
       attempts: base.attempts + 1,
@@ -297,12 +381,13 @@ export function recordObjectivePractice(
 
     return {
       ...base,
-      status: hadPriorAttainment ? 'learning' : 'learning',
+      status: 'learning',
       historicalAttainment: hadPriorAttainment,
       currentReadiness: 'needs_review',
       needsReview: true,
       needsReviewReason: 'Failed fresh assessment variant',
-      implementationInvalidated: isImplCheck ? true : Boolean(base.implementationInvalidated),
+      implementationInvalidated: isImplCheck ? true : implementationInvalidated,
+      legacyUnverified: base.legacyUnverified,
       dimensions: updatedDims,
       attempts: base.attempts + 1,
       hintsUsedTotal: base.hintsUsedTotal + hints,
@@ -311,20 +396,26 @@ export function recordObjectivePractice(
     };
   }
 
-  // M-1: Failed practice runs or assisted passes NEVER demote demonstrated mastery
-  const preservedStatus = hadPriorAttainment && base.status === 'demonstrated' ? 'demonstrated' : 'learning';
-  const preservedReadiness =
-    base.needsReview
-      ? 'needs_review'
-      : preservedStatus === 'demonstrated'
-        ? 'demonstrated'
-        : 'learning';
+  // B-4 / M-1: Failed practice runs or assisted passes NEVER demote demonstrated mastery
+  const coreMetOnPreserved =
+    !base.legacyUnverified &&
+    !base.needsReview &&
+    !implementationInvalidated &&
+    areRequiredCoreDimensionsMet(updatedDims, requirements);
+  const preservedStatus =
+    coreMetOnPreserved && base.status === 'demonstrated' ? 'demonstrated' : 'learning';
+  const preservedReadiness = base.needsReview
+    ? 'needs_review'
+    : preservedStatus === 'demonstrated'
+      ? 'demonstrated'
+      : 'learning';
 
   return {
     ...base,
     status: preservedStatus,
     historicalAttainment: hadPriorAttainment,
     currentReadiness: preservedReadiness,
+    implementationInvalidated,
     dimensions: updatedDims,
     attempts: base.attempts + 1,
     assistedPasses: base.assistedPasses + (params.passed ? 1 : 0),
@@ -339,8 +430,8 @@ export function recordObjectivePractice(
  * - Early practice before `nextReviewAt` NEVER advances `reviewStepIndex` or `nextReviewAt` (S-B).
  * - One scheduled review transition per due window.
  * - Missed review resets step to 0 (1 day) and flags `needsReview: true`.
- * - Self-reported recall updates `retention` ONLY and never restores `implementation` mastery
- *   or creates mastery when `independentPasses === 0` (M-2, S-E, S-F).
+ * - Self-reported recall updates `retention` ONLY and NEVER restores invalidated implementation mastery
+ *   or promotes unverified objectives to `demonstrated` (N-4, M-2, S-E, S-F).
  */
 export function recordReviewOutcome(
   prev: ObjectiveProgress | undefined,
@@ -348,6 +439,7 @@ export function recordReviewOutcome(
     objectiveId: string;
     correct: boolean;
     source?: EvidenceSource;
+    requirements?: EvidenceRequirements;
     nowIso?: string;
   },
 ): { updated: ObjectiveProgress; nextIntervalDays: number; earlyPractice: boolean } {
@@ -355,6 +447,8 @@ export function recordReviewOutcome(
   const base = prev ?? createEmptyObjectiveProgress(params.objectiveId);
   const source = params.source ?? 'self_reported';
   const prevDims = base.dimensions ?? createEmptyDimensions();
+  const requirements =
+    params.requirements ?? getObjectiveById(params.objectiveId)?.objective.evidenceRequirements;
 
   const currentStep = Math.max(
     0,
@@ -366,15 +460,19 @@ export function recordReviewOutcome(
   const dueMs = base.nextReviewAt !== null ? Date.parse(base.nextReviewAt) : null;
   const isEarlyPractice = dueMs !== null && !Number.isNaN(dueMs) && nowMs < dueMs;
 
-  // M-2, S-E, S-F: Self-reported recall without independentPasses never creates mastery or schedules reviews
-  if (base.independentPasses === 0) {
+  const hasVerifiedCore =
+    !base.legacyUnverified &&
+    areRequiredCoreDimensionsMet(prevDims, requirements);
+
+  // N-4 / M-2 / S-E / S-F: Self-reported recall without verified core mastery updates retention ONLY
+  if (!hasVerifiedCore || base.independentPasses === 0) {
     return {
       earlyPractice: isEarlyPractice,
       nextIntervalDays: REVIEW_INTERVALS_DAYS[0],
       updated: {
         ...base,
-        status: base.status === 'unattempted' ? 'learning' : base.status,
-        historicalAttainment: false,
+        status: base.status === 'unattempted' ? 'learning' : base.legacyUnverified ? base.status : 'learning',
+        historicalAttainment: Boolean(base.historicalAttainment),
         currentReadiness: base.needsReview ? 'needs_review' : 'learning',
         dimensions: {
           ...prevDims,
@@ -396,7 +494,7 @@ export function recordReviewOutcome(
       updated: {
         ...base,
         status: 'learning',
-        historicalAttainment: true,
+        historicalAttainment: Boolean(base.historicalAttainment),
         currentReadiness: 'needs_review',
         needsReview: true,
         needsReviewReason: 'Failed delayed retention check',
@@ -452,15 +550,19 @@ export function recordReviewOutcome(
   const nextStep = Math.min(currentStep + 1, REVIEW_INTERVALS_DAYS.length - 1);
   const intervalDays = REVIEW_INTERVALS_DAYS[nextStep];
 
-  // Self-reported recall updates retention ONLY; never restores invalidated implementation mastery
-  if (source === 'self_reported' && base.implementationInvalidated) {
+  // N-4: Self-reported recall updates retention ONLY; NEVER restores invalidated implementation or assessment failures
+  const blockedByFailedAssessment =
+    Boolean(base.implementationInvalidated) ||
+    base.needsReviewReason === 'Failed fresh assessment variant';
+
+  if (source === 'self_reported' && blockedByFailedAssessment) {
     return {
       earlyPractice: false,
       nextIntervalDays: intervalDays,
       updated: {
         ...base,
         status: 'learning',
-        historicalAttainment: true,
+        historicalAttainment: Boolean(base.historicalAttainment),
         currentReadiness: 'needs_review',
         needsReview: true,
         needsReviewReason: base.needsReviewReason ?? 'Implementation re-verification required',
@@ -476,16 +578,21 @@ export function recordReviewOutcome(
     };
   }
 
+  const wasRetentionOnlyReview =
+    base.needsReviewReason === 'Failed delayed retention check' || !base.needsReview;
+  const restoredStatus =
+    wasRetentionOnlyReview && hasVerifiedCore ? 'demonstrated' : 'learning';
+
   return {
     earlyPractice: false,
     nextIntervalDays: intervalDays,
     updated: {
       ...base,
-      status: 'demonstrated',
-      historicalAttainment: true,
-      currentReadiness: 'demonstrated',
-      needsReview: false,
-      needsReviewReason: null,
+      status: restoredStatus,
+      historicalAttainment: Boolean(base.historicalAttainment),
+      currentReadiness: restoredStatus === 'demonstrated' ? 'demonstrated' : 'needs_review',
+      needsReview: !wasRetentionOnlyReview,
+      needsReviewReason: wasRetentionOnlyReview ? null : base.needsReviewReason ?? null,
       dimensions: {
         ...prevDims,
         retention: true,
@@ -528,7 +635,7 @@ export function getReviewQueue(
         Math.min(obj?.reviewStepIndex ?? 0, REVIEW_INTERVALS_DAYS.length - 1)
       ];
 
-    if (!obj || !obj.nextReviewAt || obj.independentPasses === 0) {
+    if (!obj || !obj.nextReviewAt || obj.independentPasses === 0 || obj.legacyUnverified) {
       unscheduled.push({
         item,
         objectiveStatus: effective,

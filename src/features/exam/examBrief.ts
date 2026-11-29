@@ -146,7 +146,13 @@ export function buildManualExamBrief(
           const uncertaintySuffix =
             uncertaintyNotes.length > 0 ? ` | Uncertainty: ${uncertaintyNotes.join('; ')}` : '';
 
-          return `- **${objective.id}** [${status}] — Evidence: ${evidenceLabels.join('; ')} | Dimensions: (${dimsSummary}) | attempts=${prog?.attempts ?? 0}, independentPasses=${prog?.independentPasses ?? 0}, hints=${prog?.hintsUsedTotal ?? 0}${uncertaintySuffix}: ${objective.observableSkill}`;
+          const statusLabel = prog?.legacyUnverified
+            ? `${status} | legacy_unverified`
+            : prog?.historicalAttainment && status !== 'demonstrated'
+              ? `${status} | historical_attainment=true`
+              : status;
+
+          return `- **${objective.id}** [${statusLabel}] — Evidence: ${evidenceLabels.join('; ')} | Dimensions: (${dimsSummary}) | attempts=${prog?.attempts ?? 0}, independentPasses=${prog?.independentPasses ?? 0}, hints=${prog?.hintsUsedTotal ?? 0}${uncertaintySuffix}: ${objective.observableSkill}`;
         })
       : ['- No published objectives yet for this module.'];
 

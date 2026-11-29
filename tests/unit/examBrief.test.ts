@@ -11,13 +11,15 @@ describe('Manual ChatGPT exam brief generator (B-4 & L-3)', () => {
   it('embeds real mastery statuses, competency dimensions, rubric, and trust disclaimers', () => {
     const mod = getModuleById('M01')!;
     const state = createInitialProgressState('2026-11-27T12:00:00.000Z');
-    state.objectives['M01.L01.OBJ1'] = recordObjectivePractice(undefined, {
+    // Single implementation pass keeps status in learning until recognition, understanding, and transfer also pass (B-2)
+    let obj1Prog = recordObjectivePractice(undefined, {
       objectiveId: 'M01.L01.OBJ1',
       passed: true,
       mode: 'assessment',
       evidenceType: 'implementation',
       nowIso: '2026-11-27T12:00:00.000Z',
     });
+    state.objectives['M01.L01.OBJ1'] = obj1Prog;
     state.evidenceRecords.push({
       id: 'ev-1',
       objectiveIds: ['M01.L01.OBJ1'],
@@ -33,6 +35,32 @@ describe('Manual ChatGPT exam brief generator (B-4 & L-3)', () => {
       assisted: false,
       assistanceEvents: [],
     });
+    const partialBrief = buildManualExamBrief(mod, state, '2026-11-27T12:04:00.000Z');
+    expect(partialBrief).toContain('**M01.L01.OBJ1** [learning]');
+
+    // Completing remaining required core dimensions promotes OBJ1 cleanly to [demonstrated]
+    obj1Prog = recordObjectivePractice(obj1Prog, {
+      objectiveId: 'M01.L01.OBJ1',
+      passed: true,
+      mode: 'practice',
+      evidenceType: 'recognition',
+      nowIso: '2026-11-27T12:01:00.000Z',
+    });
+    obj1Prog = recordObjectivePractice(obj1Prog, {
+      objectiveId: 'M01.L01.OBJ1',
+      passed: true,
+      mode: 'practice',
+      evidenceType: 'understanding',
+      nowIso: '2026-11-27T12:02:00.000Z',
+    });
+    obj1Prog = recordObjectivePractice(obj1Prog, {
+      objectiveId: 'M01.L01.OBJ1',
+      passed: true,
+      mode: 'assessment',
+      evidenceType: 'transfer',
+      nowIso: '2026-11-27T12:03:00.000Z',
+    });
+    state.objectives['M01.L01.OBJ1'] = obj1Prog;
     state.labs['M01-L01-lab1'] = {
       labId: 'M01-L01-lab1',
       currentCode: 'def evaluate_score_record(m, r, b, c):\n    return {}',

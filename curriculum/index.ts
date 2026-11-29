@@ -155,6 +155,8 @@ export function getResolvedLabVariant(
   solutionExplanation: string;
   expectedOutputs: string[];
   tests: LabDefinition['tests'];
+  constraints?: LabDefinition['constraints'];
+  inputTrials?: LabDefinition['inputTrials'];
   contentVersion: string;
   testVersion: string;
 } {
@@ -172,6 +174,8 @@ export function getResolvedLabVariant(
         solutionExplanation: found.solutionExplanation,
         expectedOutputs: found.expectedOutputs,
         tests: found.tests,
+        constraints: found.constraints ?? lab.constraints,
+        inputTrials: found.inputTrials ?? lab.inputTrials,
         contentVersion: found.contentVersion ?? lab.contentVersion ?? '0.1.0',
         testVersion: found.testVersion ?? lab.testVersion ?? '0.1.0',
       };
@@ -188,6 +192,8 @@ export function getResolvedLabVariant(
     solutionExplanation: lab.solutionExplanation,
     expectedOutputs: lab.expectedOutputs,
     tests: lab.tests,
+    constraints: lab.constraints,
+    inputTrials: lab.inputTrials,
     contentVersion: lab.contentVersion ?? '0.1.0',
     testVersion: lab.testVersion ?? '0.1.0',
   };

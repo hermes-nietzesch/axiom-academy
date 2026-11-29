@@ -1,4 +1,8 @@
-import type { LessonChapter, LessonPack } from '@curriculum/schemas/lesson.schema';
+import type {
+  LessonChapter,
+  LessonPack,
+  MechanismCheckItem,
+} from '@curriculum/schemas/lesson.schema';
 
 export type MechanismStepperComponent =
   | 'name_binding_stepper'
@@ -103,6 +107,7 @@ export interface RetrievalPromptBlock {
   codeSnippet?: string;
   expectedConcepts: string[];
   rubricHint: string;
+  mechanismCheck?: MechanismCheckItem;
 }
 
 export interface QuickReferenceBlock {
@@ -140,6 +145,7 @@ export interface UnderstandingCheckItem {
   codeSnippet?: string;
   expectedConcepts: string[];
   rubricHint: string;
+  mechanismCheck?: MechanismCheckItem;
 }
 
 export type LessonPackWithBlocks = LessonPack & {
@@ -314,6 +320,7 @@ export function resolveLessonBlocks(lesson: LessonPackWithBlocks): Instructional
         codeSnippet: uc.codeSnippet,
         expectedConcepts: uc.expectedConcepts,
         rubricHint: uc.rubricHint,
+        mechanismCheck: uc.mechanismCheck,
       });
     }
   }

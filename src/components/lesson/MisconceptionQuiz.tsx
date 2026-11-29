@@ -3,6 +3,8 @@ import { CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
 import type { MisconceptionCheck } from '@curriculum/schemas/lesson.schema';
 import { getResolvedQuizVariant } from '@curriculum/index';
 import { useProgress } from '@/features/progress/ProgressContext';
+import { deterministicShuffle, positionLetter } from '@/features/assessment/shuffleOptions';
+import { InlineCodeText } from '@/components/common/InlineCodeText';
 
 export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) {
   const { state, submitQuizVariantAnswer } = useProgress();
@@ -52,6 +54,10 @@ export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) 
           const saved = state.quizzes[item.id];
           const activeVariantId = activeVariants[item.id] ?? saved?.activeVariantId ?? 'v1';
           const resolved = getResolvedQuizVariant(item, activeVariantId);
+          const displayedOptions = deterministicShuffle(
+            resolved.options,
+            `${state.assessmentSeed ?? 'default'}:${item.id}:${resolved.variantId}`,
+          );
 
           const committedAttempt =
             saved?.variants?.[resolved.variantId] ??
@@ -79,7 +85,7 @@ export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) 
             return true;
           });
 
-          const selectedIdx = resolved.options.findIndex((o) => o.id === selected);
+          const selectedIdx = displayedOptions.findIndex((o) => o.id === selected);
           const rovingIdx = selectedIdx >= 0 ? selectedIdx : 0;
 
           const handleRadioKeyDown = (
@@ -89,13 +95,13 @@ export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) 
             if (isCommitted) return;
             let nextIdx: number | null = null;
             if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-              nextIdx = (optIdx + 1) % resolved.options.length;
+              nextIdx = (optIdx + 1) % displayedOptions.length;
             } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-              nextIdx = (optIdx - 1 + resolved.options.length) % resolved.options.length;
+              nextIdx = (optIdx - 1 + displayedOptions.length) % displayedOptions.length;
             }
             if (nextIdx !== null) {
               e.preventDefault();
-              const nextOpt = resolved.options[nextIdx];
+              const nextOpt = displayedOptions[nextIdx];
               setDraftSelections((prev) => ({ ...prev, [draftKey]: nextOpt.id }));
               optionRefs.current[draftKey]?.[nextIdx]?.focus();
             }
@@ -149,11 +155,15 @@ export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) 
               </div>
 
               <p style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.6rem' }}>
-                {resolved.question}
+                <InlineCodeText text={resolved.question} />
               </p>
 
               {resolved.codeSnippet && (
-                <pre style={{ marginBottom: 'var(--space-3)' }}>
+                <pre
+                  tabIndex={0}
+                  aria-label={`Code snippet for check ${idx + 1} (${resolved.variantId})`}
+                  style={{ marginBottom: 'var(--space-3)' }}
+                >
                   <code>{resolved.codeSnippet}</code>
                 </pre>
               )}
@@ -163,7 +173,7 @@ export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) 
                 role="radiogroup"
                 aria-label={`Question ${idx + 1} (${resolved.variantId}) options`}
               >
-                {resolved.options.map((opt, optIdx) => {
+                {displayedOptions.map((opt, optIdx) => {
                   const isSelected = selected === opt.id;
                   const isCorrect = opt.id === resolved.correctOptionId;
                   let cls = 'choice-option';
@@ -177,6 +187,7 @@ export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) 
                   return (
                     <button
                       key={opt.id}
+                      data-option-id={opt.id}
                       ref={(el) => {
                         if (!optionRefs.current[draftKey]) {
                           optionRefs.current[draftKey] = [];
@@ -196,9 +207,11 @@ export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) 
                       }}
                     >
                       <span className="mono" style={{ fontWeight: 600 }}>
-                        {opt.id.toUpperCase()}.
+                        {positionLetter(optIdx)}.
                       </span>
-                      <span style={{ fontSize: '0.9rem' }}>{opt.text}</span>
+                      <span style={{ fontSize: '0.9rem' }}>
+                        <InlineCodeText text={opt.text} />
+                      </span>
                     </button>
                   );
                 })}
@@ -222,8 +235,8 @@ export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) 
                     Commit Answer
                   </button>
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    {selected
-                      ? `Option ${selected.toUpperCase()} selected — commit to lock and reveal explanation.`
+                    {selectedIdx >= 0
+                      ? `Option ${positionLetter(selectedIdx)} selected — commit to lock and reveal explanation.`
                       : 'Select an option above (Arrow keys or click).'}
                   </span>
                 </div>
@@ -244,7 +257,9 @@ export function MisconceptionQuiz({ checks }: { checks: MisconceptionCheck[] }) 
                       )}
                       <span>Explanation (Attempt Locked)</span>
                     </div>
-                    <p style={{ margin: 0, fontSize: '0.85rem' }}>{resolved.explanation}</p>
+                    <p style={{ margin: 0, fontSize: '0.85rem' }}>
+                      <InlineCodeText text={resolved.explanation} />
+                    </p>
                   </div>
 
                   {unseenVariantId && (

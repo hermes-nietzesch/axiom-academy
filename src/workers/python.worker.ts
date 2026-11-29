@@ -23,39 +23,125 @@ interface PyodideInstance {
 
 interface WorkerRuntime {
   pyodide: PyodideInstance;
+  checkAstFn: (code: string, constraintsJson: string) => unknown;
   runUserFn: (code: string, maxChars: number, ns: PyProxyDict) => unknown;
-  runCaseFn: (
+  runLearnerFn: (
     userCode: string,
-    testCode: string,
-    testId: string,
     maxChars: number,
     captureOutput: boolean,
     ns: PyProxyDict,
+    overridesJson: string,
+    captureSnapshot: boolean,
+  ) => unknown;
+  runTestCaseFn: (
+    testCode: string,
+    testId: string,
+    ns: PyProxyDict,
+    capturedStdout?: string,
   ) => unknown;
 }
 
 const PYTHON_EXECUTOR_HELPER = `
+import ast as _ast
+import builtins as _builtins
 import io as _io
 import json as _json
+import math as _math
 import sys as _sys
 import traceback as _traceback
 
 def _make_axiom_helpers(
+    _ast_mod,
+    _builtins_mod,
     _io_mod,
+    _math_mod,
     _sys_mod,
     _traceback_mod,
+    _json_loads,
     _json_dumps,
     _compile_fn,
     _exec_fn,
     _bool_fn,
     _str_fn,
     _int_fn,
+    _float_fn,
     _type_fn,
     _len_fn,
+    _abs_fn,
+    _id_fn,
+    _repr_fn,
+    _isinstance_fn,
+    _set_fn,
+    _dict_fn,
     _SyntaxError,
     _AssertionError,
     _BaseException,
 ):
+    _ALWAYS_FORBIDDEN_NAMES = {
+        "_getframe",
+        "eval",
+        "exec",
+        "compile",
+        "open",
+        "__import__",
+        "breakpoint",
+        "globals",
+        "locals",
+        "vars",
+        "getattr",
+        "setattr",
+        "delattr",
+        "pyodide",
+        "pyodide_js",
+        "js",
+    }
+    _ALWAYS_FORBIDDEN_ATTRS = {
+        "_getframe",
+        "f_locals",
+        "f_globals",
+        "f_back",
+        "f_builtins",
+        "f_code",
+        "gi_frame",
+        "cr_frame",
+        "ag_frame",
+        "__subclasses__",
+        "__builtins__",
+        "__import__",
+        "__globals__",
+        "__closure__",
+        "__code__",
+        "__dict__",
+    }
+    _SENSITIVE_MODULES = {
+        "js",
+        "pyodide",
+        "pyodide_js",
+        "ctypes",
+        "importlib",
+        "sys",
+        "inspect",
+        "gc",
+        "builtins",
+        "os",
+        "subprocess",
+    }
+    _CONTROL_FLOW_NODES = [
+        _ast_mod.If,
+        _ast_mod.IfExp,
+        _ast_mod.For,
+        _ast_mod.AsyncFor,
+        _ast_mod.While,
+        _ast_mod.Try,
+        _ast_mod.With,
+        _ast_mod.AsyncWith,
+    ]
+    if hasattr(_ast_mod, "TryStar"):
+        _CONTROL_FLOW_NODES.append(_ast_mod.TryStar)
+    if hasattr(_ast_mod, "Match"):
+        _CONTROL_FLOW_NODES.append(_ast_mod.Match)
+    _CONTROL_FLOW_TUPLE = tuple(_CONTROL_FLOW_NODES)
+
     class _AxiomCappedStream(_io_mod.TextIOBase):
         def __init__(self, limit):
             self.limit = limit
@@ -86,14 +172,118 @@ def _make_axiom_helpers(
             return "".join(self.chunks)
 
     class _AxiomDiscardStream(_io_mod.TextIOBase):
+        def __init__(self, captured_text=""):
+            self.captured_text = captured_text
+
         def write(self, s):
             return _len_fn(s) if s else 0
 
         def flush(self):
             pass
 
+        def getvalue(self):
+            return self.captured_text
+
     def _disabled_input(*_args, **_kwargs):
         raise RuntimeError("Interactive input() is disabled in the AXIOM browser runner.")
+
+    def _serialize_var(val):
+        if _isinstance_fn(val, _bool_fn):
+            return {"type": "bool", "value": _bool_fn(val)}
+        if _isinstance_fn(val, _int_fn):
+            if _abs_fn(val) <= 9007199254740991:
+                return {"type": "int", "value": _int_fn(val)}
+            return {"type": "int", "value": _str_fn(val)}
+        if _isinstance_fn(val, _float_fn):
+            if _math_mod.isnan(val):
+                return {"type": "float", "value": "nan", "nonFinite": True}
+            if _math_mod.isinf(val):
+                return {"type": "float", "value": "inf" if val > 0 else "-inf", "nonFinite": True}
+            return {"type": "float", "value": _float_fn(val)}
+        if _isinstance_fn(val, _str_fn):
+            return {"type": "str", "value": val[:16384]}
+        if val is None:
+            return {"type": "NoneType", "value": None}
+        return {"type": _type_fn(val).__name__, "repr": _repr_fn(val)[:256]}
+
+    def _check_ast_policy(code, constraints_json):
+        constraints = _json_loads(constraints_json) if constraints_json else {}
+        try:
+            tree = _ast_mod.parse(code, "<learner_code>", "exec")
+        except _SyntaxError:
+            return _json_dumps({"status": "ok", "syntaxError": True})
+
+        forbid_imports = _bool_fn(constraints.get("forbidImports", False))
+        allowed_imports = _set_fn(constraints.get("allowedImports") or [])
+        forbid_defs = _bool_fn(constraints.get("forbidDefs", False))
+        forbid_control_flow = _bool_fn(constraints.get("forbidControlFlow", False))
+        forbid_dunder = _bool_fn(constraints.get("forbidDunderAccess", True))
+        forbid_dynamic_exec = _bool_fn(constraints.get("forbidDynamicExec", True))
+
+        for node in _ast_mod.walk(tree):
+            if _isinstance_fn(node, _ast_mod.Import):
+                for alias in node.names:
+                    root = alias.name.split(".")[0]
+                    if root in _SENSITIVE_MODULES and root not in allowed_imports:
+                        return _json_dumps({
+                            "status": "integrity_flagged",
+                            "integrityViolation": f"Integrity check flagged: restricted module import '{alias.name}' is forbidden in graded assessments.",
+                        })
+                    if forbid_imports and root not in allowed_imports:
+                        return _json_dumps({
+                            "status": "constraint_violation",
+                            "constraintViolation": f"Constraint violation: 'import {alias.name}' is not allowed in this introductory top-level exercise.",
+                        })
+            elif _isinstance_fn(node, _ast_mod.ImportFrom):
+                mod_name = node.module or ""
+                root = mod_name.split(".")[0] if mod_name else ""
+                if root in _SENSITIVE_MODULES and root not in allowed_imports:
+                    return _json_dumps({
+                        "status": "integrity_flagged",
+                        "integrityViolation": f"Integrity check flagged: restricted module import '{mod_name}' is forbidden in graded assessments.",
+                    })
+                if forbid_imports and root not in allowed_imports:
+                    return _json_dumps({
+                        "status": "constraint_violation",
+                        "constraintViolation": f"Constraint violation: 'from {mod_name} import ...' is not allowed in this introductory top-level exercise.",
+                    })
+            elif _isinstance_fn(node, _ast_mod.Name):
+                if forbid_dynamic_exec and node.id in _ALWAYS_FORBIDDEN_NAMES:
+                    return _json_dumps({
+                        "status": "integrity_flagged",
+                        "integrityViolation": f"Integrity check flagged: restricted identifier '{node.id}' is forbidden in graded assessments.",
+                    })
+                if forbid_dunder and node.id.startswith("__") and node.id.endswith("__") and node.id != "__name__":
+                    return _json_dumps({
+                        "status": "constraint_violation",
+                        "constraintViolation": f"Constraint violation: dunder identifier '{node.id}' is not allowed in this exercise.",
+                    })
+            elif _isinstance_fn(node, _ast_mod.Attribute):
+                if node.attr in _ALWAYS_FORBIDDEN_ATTRS:
+                    return _json_dumps({
+                        "status": "integrity_flagged",
+                        "integrityViolation": f"Integrity check flagged: frame/internal attribute '.{node.attr}' is forbidden in graded assessments.",
+                    })
+                if forbid_dunder and node.attr.startswith("__") and node.attr.endswith("__"):
+                    return _json_dumps({
+                        "status": "constraint_violation",
+                        "constraintViolation": f"Constraint violation: dunder attribute '.{node.attr}' is not allowed in this exercise.",
+                    })
+            elif forbid_defs and _isinstance_fn(
+                node,
+                (_ast_mod.FunctionDef, _ast_mod.AsyncFunctionDef, _ast_mod.ClassDef, _ast_mod.Lambda),
+            ):
+                return _json_dumps({
+                    "status": "constraint_violation",
+                    "constraintViolation": "Constraint violation: defining functions, classes, or lambdas is not allowed in this top-level exercise.",
+                })
+            elif forbid_control_flow and _isinstance_fn(node, _CONTROL_FLOW_TUPLE):
+                return _json_dumps({
+                    "status": "constraint_violation",
+                    "constraintViolation": "Constraint violation: conditional/loop/exception control flow statements are not allowed in this top-level exercise.",
+                })
+
+        return _json_dumps({"status": "ok", "syntaxError": False})
 
     def _run_user(code, max_chars, ns):
         limit = _int_fn(max_chars)
@@ -129,9 +319,10 @@ def _make_axiom_helpers(
             "errorMessage": error_message,
         })
 
-    def _run_case(user_code, test_code, test_id, max_chars, capture_output, ns):
+    def _run_learner(user_code, max_chars, capture_output, ns, overrides_json="", capture_snapshot=False):
         limit = _int_fn(max_chars)
         capture = _bool_fn(capture_output)
+        need_snapshot = _bool_fn(capture_snapshot)
         stdout_cap = _AxiomCappedStream(limit) if capture else _AxiomDiscardStream()
         stderr_cap = _AxiomCappedStream(limit) if capture else _AxiomDiscardStream()
         orig_stdout, orig_stderr = _sys_mod.stdout, _sys_mod.stderr
@@ -139,65 +330,145 @@ def _make_axiom_helpers(
         _sys_mod.stderr = stderr_cap
         ns["input"] = _disabled_input
 
-        user_status = "ok"
-        user_error = ""
-        passed = False
-        case_message = ""
+        overrides = _json_loads(overrides_json) if overrides_json else None
+        if overrides:
+            for k_ov, v_ov in overrides.items():
+                ns[k_ov] = v_ov
+
+        b_dict = _builtins_mod.__dict__
+        before_builtins = _dict_fn((k, _id_fn(v)) for k, v in b_dict.items())
+        before_modules = _dict_fn((k, _id_fn(v)) for k, v in _sys_mod.modules.items())
+
+        status = "ok"
+        error_message = ""
+        integrity_violation = ""
 
         try:
-            compiled_user = _compile_fn(user_code, "<learner_code>", "exec")
-            _exec_fn(compiled_user, ns, ns)
+            if overrides:
+                tree = _ast_mod.parse(user_code, "<learner_code>", "exec")
+                for stmt in tree.body:
+                    if _isinstance_fn(stmt, _ast_mod.Assign) and _len_fn(stmt.targets) == 1:
+                        tgt = stmt.targets[0]
+                        if _isinstance_fn(tgt, _ast_mod.Name) and tgt.id in overrides:
+                            stmt.value = _ast_mod.Constant(value=overrides[tgt.id])
+                    elif _isinstance_fn(stmt, _ast_mod.AnnAssign) and stmt.value is not None:
+                        if _isinstance_fn(stmt.target, _ast_mod.Name) and stmt.target.id in overrides:
+                            stmt.value = _ast_mod.Constant(value=overrides[stmt.target.id])
+                _ast_mod.fix_missing_locations(tree)
+                compiled = _compile_fn(tree, "<learner_code>", "exec")
+            else:
+                compiled = _compile_fn(user_code, "<learner_code>", "exec")
+            _exec_fn(compiled, ns, ns)
         except _SyntaxError as exc:
-            user_status = "syntax_error"
-            user_error = f"{_type_fn(exc).__name__}: {exc}"
+            status = "syntax_error"
+            error_message = f"{_type_fn(exc).__name__}: {exc}"
             if capture:
                 _traceback_mod.print_exception(_type_fn(exc), exc, exc.__traceback__, file=stderr_cap)
         except _BaseException as exc:
-            user_status = "runtime_error"
-            user_error = f"{_type_fn(exc).__name__}: {exc}"
+            status = "runtime_error"
+            error_message = f"{_type_fn(exc).__name__}: {exc}"
             if capture:
                 _traceback_mod.print_exception(_type_fn(exc), exc, exc.__traceback__, file=stderr_cap)
-        else:
-            try:
-                compiled_test = _compile_fn(test_code, f"<test:{test_id}>", "exec")
-                _exec_fn(compiled_test, ns, ns)
-                passed = True
-                case_message = "Passed"
-            except _AssertionError as exc:
-                passed = False
-                case_message = _str_fn(exc) or "Assertion failed"
-            except _BaseException as exc:
-                passed = False
-                case_message = f"{_type_fn(exc).__name__}: {exc}"
+        finally:
+            _sys_mod.stdout = orig_stdout
+            _sys_mod.stderr = orig_stderr
+
+        for k, prev_id in before_builtins.items():
+            if k not in b_dict or _id_fn(b_dict[k]) != prev_id:
+                status = "integrity_flagged"
+                integrity_violation = f"Integrity check flagged: builtin '{k}' was altered during execution."
+                error_message = integrity_violation
+                break
+        if status != "integrity_flagged":
+            added_builtins = _set_fn(b_dict.keys()) - _set_fn(before_builtins.keys()) - {"_"}
+            if added_builtins:
+                status = "integrity_flagged"
+                integrity_violation = "Integrity check flagged: unexpected keys added to builtins."
+                error_message = integrity_violation
+        if status != "integrity_flagged":
+            for mk, m_id in before_modules.items():
+                if mk not in _sys_mod.modules or _id_fn(_sys_mod.modules[mk]) != m_id:
+                    status = "integrity_flagged"
+                    integrity_violation = f"Integrity check flagged: sys.modules['{mk}'] was tampered."
+                    error_message = integrity_violation
+                    break
+
+        snapshot = None
+        if need_snapshot and status == "ok":
+            var_map = {}
+            for k, v in ns.items():
+                if _isinstance_fn(k, _str_fn) and not k.startswith("__") and k != "input":
+                    var_map[k] = _serialize_var(v)
+            snapshot = {
+                "stdout": stdout_cap.getvalue(),
+                "vars": var_map,
+            }
+
+        return _json_dumps({
+            "status": status,
+            "errorMessage": error_message,
+            "integrityViolation": integrity_violation,
+            "stdout": stdout_cap.getvalue() if capture else "",
+            "stderr": stderr_cap.getvalue() if capture else "",
+            "truncated": _bool_fn(stdout_cap.truncated or stderr_cap.truncated) if capture else False,
+            "snapshot": snapshot,
+        })
+
+    def _run_test_case(test_code, test_id, ns, captured_stdout=""):
+        discard_out = _AxiomDiscardStream(captured_stdout)
+        discard_err = _AxiomDiscardStream()
+        orig_stdout, orig_stderr = _sys_mod.stdout, _sys_mod.stderr
+        _sys_mod.stdout = discard_out
+        _sys_mod.stderr = discard_err
+
+        passed = False
+        case_message = ""
+        try:
+            compiled_test = _compile_fn(test_code, f"<test:{test_id}>", "exec")
+            _exec_fn(compiled_test, ns, ns)
+            passed = True
+            case_message = "Passed"
+        except _AssertionError as exc:
+            passed = False
+            case_message = _str_fn(exc) or "Assertion failed"
+        except _BaseException as exc:
+            passed = False
+            case_message = f"{_type_fn(exc).__name__}: {exc}"
         finally:
             _sys_mod.stdout = orig_stdout
             _sys_mod.stderr = orig_stderr
 
         return _json_dumps({
-            "userStatus": user_status,
-            "userError": user_error,
-            "stdout": stdout_cap.getvalue() if capture else "",
-            "stderr": stderr_cap.getvalue() if capture else "",
-            "truncated": _bool_fn(stdout_cap.truncated or stderr_cap.truncated) if capture else False,
             "id": _str_fn(test_id),
             "passed": passed,
             "message": case_message,
         })
 
-    return _run_user, _run_case
+    return _check_ast_policy, _run_user, _run_learner, _run_test_case
 
-_axiom_run_user, _axiom_run_case = _make_axiom_helpers(
+_axiom_check_ast_policy, _axiom_run_user, _axiom_run_learner, _axiom_run_test_case = _make_axiom_helpers(
+    _ast,
+    _builtins,
     _io,
+    _math,
     _sys,
     _traceback,
+    _json.loads,
     _json.dumps,
     compile,
     exec,
     bool,
     str,
     int,
+    float,
     type,
     len,
+    abs,
+    id,
+    repr,
+    isinstance,
+    set,
+    dict,
     SyntaxError,
     AssertionError,
     BaseException,
@@ -263,8 +534,10 @@ async function ensurePyodide(): Promise<WorkerRuntime> {
 
       const helperNs = pyodide.toPy({});
       await pyodide.runPythonAsync(PYTHON_EXECUTOR_HELPER, { globals: helperNs });
+      const checkAstFn = helperNs.get('_axiom_check_ast_policy') as WorkerRuntime['checkAstFn'];
       const runUserFn = helperNs.get('_axiom_run_user') as WorkerRuntime['runUserFn'];
-      const runCaseFn = helperNs.get('_axiom_run_case') as WorkerRuntime['runCaseFn'];
+      const runLearnerFn = helperNs.get('_axiom_run_learner') as WorkerRuntime['runLearnerFn'];
+      const runTestCaseFn = helperNs.get('_axiom_run_test_case') as WorkerRuntime['runTestCaseFn'];
       helperNs.destroy();
 
       post({
@@ -272,7 +545,7 @@ async function ensurePyodide(): Promise<WorkerRuntime> {
         state: 'ready',
         detail: 'Python 3 runtime ready',
       });
-      return { pyodide, runUserFn, runCaseFn };
+      return { pyodide, checkAstFn, runUserFn, runLearnerFn, runTestCaseFn };
     })().catch((err) => {
       runtimePromise = null;
       throw err;
@@ -281,8 +554,12 @@ async function ensurePyodide(): Promise<WorkerRuntime> {
   return runtimePromise;
 }
 
-self.onmessage = async (event: MessageEvent<WorkerRunRequest>) => {
-  const { type, requestId, script, code, tests, maxOutputChars } = event.data;
+self.onmessage = async (
+  event: MessageEvent<
+    WorkerRunRequest & { trials?: Array<{ id: string; overrides: Record<string, unknown> }> }
+  >,
+) => {
+  const { type, requestId, script, code, tests, constraints, trials, maxOutputChars } = event.data;
   const startedAt = performance.now();
 
   try {
@@ -316,72 +593,160 @@ self.onmessage = async (event: MessageEvent<WorkerRunRequest>) => {
     }
 
     if (type === 'grade' && typeof code === 'string' && Array.isArray(tests)) {
-      post({ type: 'status', state: 'running', detail: 'Executing deterministic lab tests...' });
+      post({ type: 'status', state: 'running', detail: 'Checking code policy & executing tests...' });
       const execStart = performance.now();
+      const rawPolicy = runtime.checkAstFn(code, JSON.stringify(constraints || {}));
+      const policy = JSON.parse(typeof rawPolicy === 'string' ? rawPolicy : String(rawPolicy)) as {
+        status: string;
+        integrityViolation?: string;
+        constraintViolation?: string;
+      };
+
+      if (policy.status === 'integrity_flagged' || policy.status === 'constraint_violation') {
+        const msg = policy.integrityViolation || policy.constraintViolation || 'Policy violation';
+        const durationMs = Math.round(performance.now() - execStart);
+        post({ type: 'status', state: 'ready', detail: 'Grading finished' });
+        post({
+          type: 'result',
+          requestId,
+          payloadJson: JSON.stringify({
+            status: policy.status,
+            stdout: '',
+            stderr: msg,
+            truncated: false,
+            errorMessage: msg,
+            integrityViolation: policy.integrityViolation,
+            constraintViolation: policy.constraintViolation,
+            cases: tests.map((t) => ({ id: t.id, passed: false, message: msg })),
+            trialSnapshots: [],
+          }),
+          durationMs,
+        });
+        return;
+      }
+
       let overallStatus = 'ok';
       let overallStdout = '';
       let overallStderr = '';
       let overallTruncated = false;
       let overallError = '';
+      let overallIntegrity = '';
       const cases: Array<{ id: string; passed: boolean; message: string }> = [];
 
       for (let i = 0; i < tests.length; i += 1) {
         const test = tests[i];
         const caseNs = runtime.pyodide.toPy({ __name__: '__main__' });
-        let parsedCase: {
-          userStatus: string;
-          userError: string;
-          stdout: string;
-          stderr: string;
-          truncated: boolean;
-          id: string;
-          passed: boolean;
-          message: string;
-        };
         try {
-          const rawCase = runtime.runCaseFn(
+          const rawLearner = runtime.runLearnerFn(
             code,
-            test.code,
-            test.id,
             maxOutputChars ?? 16384,
             i === 0,
             caseNs,
+            '',
+            false,
           );
-          parsedCase = JSON.parse(typeof rawCase === 'string' ? rawCase : String(rawCase));
+          const learnerRes = JSON.parse(
+            typeof rawLearner === 'string' ? rawLearner : String(rawLearner),
+          ) as {
+            status: string;
+            errorMessage: string;
+            integrityViolation: string;
+            stdout: string;
+            stderr: string;
+            truncated: boolean;
+          };
+
+          if (i === 0) {
+            overallStdout = learnerRes.stdout || '';
+            overallStderr = learnerRes.stderr || '';
+            overallTruncated = Boolean(learnerRes.truncated);
+          }
+
+          if (learnerRes.status !== 'ok') {
+            if (i === 0 || learnerRes.status === 'integrity_flagged') {
+              overallStatus = learnerRes.status;
+              overallError = learnerRes.errorMessage || 'Execution failed';
+              overallIntegrity = learnerRes.integrityViolation || '';
+              if (cases.length === 0) {
+                for (const rem of tests) {
+                  cases.push({
+                    id: rem.id,
+                    passed: false,
+                    message:
+                      learnerRes.status === 'integrity_flagged'
+                        ? overallError
+                        : `Skipped due to ${overallStatus}: ${overallError}`,
+                  });
+                }
+              } else {
+                cases.push({ id: test.id, passed: false, message: overallError });
+              }
+              break;
+            }
+            cases.push({
+              id: test.id,
+              passed: false,
+              message: learnerRes.errorMessage || 'Execution failed',
+            });
+            continue;
+          }
+
+          const rawTest = runtime.runTestCaseFn(
+            test.code,
+            test.id,
+            caseNs,
+            learnerRes.stdout || overallStdout || '',
+          );
+          const testRes = JSON.parse(
+            typeof rawTest === 'string' ? rawTest : String(rawTest),
+          ) as { id: string; passed: boolean; message: string };
+          cases.push({
+            id: testRes.id,
+            passed: Boolean(testRes.passed),
+            message: testRes.message,
+          });
         } finally {
           caseNs.destroy();
         }
+      }
 
-        if (i === 0) {
-          overallStdout = parsedCase.stdout || '';
-          overallStderr = parsedCase.stderr || '';
-          overallTruncated = Boolean(parsedCase.truncated);
-          if (parsedCase.userStatus !== 'ok') {
-            overallStatus = parsedCase.userStatus;
-            overallError = parsedCase.userError || 'Execution failed';
-            for (const t of tests) {
-              cases.push({
-                id: t.id,
-                passed: false,
-                message: `Skipped due to ${overallStatus}: ${overallError}`,
-              });
+      const trialSnapshots: unknown[] = [];
+      if (overallStatus === 'ok' && Array.isArray(trials)) {
+        for (const trial of trials) {
+          const trialNs = runtime.pyodide.toPy({ __name__: '__main__' });
+          try {
+            const rawTrial = runtime.runLearnerFn(
+              code,
+              maxOutputChars ?? 16384,
+              true,
+              trialNs,
+              JSON.stringify(trial.overrides || {}),
+              true,
+            );
+            const trialRes = JSON.parse(
+              typeof rawTrial === 'string' ? rawTrial : String(rawTrial),
+            ) as {
+              status: string;
+              errorMessage: string;
+              integrityViolation: string;
+              snapshot: unknown;
+            };
+            if (trialRes.status === 'integrity_flagged') {
+              overallStatus = 'integrity_flagged';
+              overallIntegrity =
+                trialRes.integrityViolation || trialRes.errorMessage || 'Integrity violation';
+              overallError = overallIntegrity;
+              break;
             }
-            break;
+            trialSnapshots.push({
+              id: trial.id,
+              status: trialRes.status,
+              errorMessage: trialRes.errorMessage || '',
+              snapshot: trialRes.snapshot || null,
+            });
+          } finally {
+            trialNs.destroy();
           }
-        }
-
-        if (parsedCase.userStatus !== 'ok') {
-          cases.push({
-            id: test.id,
-            passed: false,
-            message: parsedCase.userError || 'Execution failed',
-          });
-        } else {
-          cases.push({
-            id: parsedCase.id,
-            passed: Boolean(parsedCase.passed),
-            message: parsedCase.message,
-          });
         }
       }
 
@@ -396,7 +761,9 @@ self.onmessage = async (event: MessageEvent<WorkerRunRequest>) => {
           stderr: overallStderr,
           truncated: overallTruncated,
           errorMessage: overallError,
+          integrityViolation: overallIntegrity || undefined,
           cases,
+          trialSnapshots,
         }),
         durationMs,
       });

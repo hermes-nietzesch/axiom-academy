@@ -28,6 +28,7 @@ export interface LoadProgressDetailedResult {
   state: AxiomProgressState;
   quarantined: QuarantinedProgressRecord | null;
   storageError: string | null;
+  isNewSeed?: boolean;
 }
 
 /**
@@ -119,12 +120,20 @@ export function getQuarantinedProgress(): QuarantinedProgressRecord | null {
 
 export function clearQuarantinedProgress(): void {
   safeLocalStorageRemove(QUARANTINE_STORAGE_KEY);
+  void getDb().then((db) => {
+    if (db) {
+      void db.delete(IDB_STORE, QUARANTINE_STORAGE_KEY).catch(() => {
+        /* ignore cleanup error */
+      });
+    }
+  });
 }
 
 function quarantineRawPayload(
   rawPayload: unknown,
   source: 'localStorage' | 'indexedDB',
   errorMessage: string,
+  db?: IDBPDatabase | null,
 ): QuarantinedProgressRecord {
   let serialized: string;
   if (typeof rawPayload === 'string') {
@@ -143,7 +152,13 @@ function quarantineRawPayload(
     error: errorMessage,
     timestamp: new Date().toISOString(),
   };
-  safeLocalStorageSet(QUARANTINE_STORAGE_KEY, JSON.stringify(record));
+  const lsRes = safeLocalStorageSet(QUARANTINE_STORAGE_KEY, JSON.stringify(record));
+  if (!lsRes.ok && db) {
+    // Fallback to IndexedDB quarantine key if localStorage throws QuotaExceededError (N-7)
+    void db.put(IDB_STORE, record, QUARANTINE_STORAGE_KEY).catch(() => {
+      /* non-fatal quarantine fallback */
+    });
+  }
   return record;
 }
 
@@ -155,6 +170,7 @@ function parseTimestampMs(iso: string): number {
 function readLocalStorageCandidate(): {
   state: AxiomProgressState | null;
   quarantined: QuarantinedProgressRecord | null;
+  migratedFromV1: boolean;
 } {
   const keysToTry = [LOCAL_STORAGE_KEY, LEGACY_LOCAL_STORAGE_KEY];
   for (const key of keysToTry) {
@@ -168,21 +184,25 @@ function readLocalStorageCandidate(): {
       const msg = err instanceof Error ? err.message : 'Invalid JSON in localStorage';
       const quarantined = quarantineRawPayload(raw, 'localStorage', msg);
       safeLocalStorageRemove(key);
-      return { state: null, quarantined };
+      return { state: null, quarantined, migratedFromV1: false };
     }
 
     try {
+      const wasV1 =
+        typeof decoded === 'object' &&
+        decoded !== null &&
+        (decoded as { schemaVersion?: unknown }).schemaVersion === 1;
       const migrated = migrateV1ToV2(decoded);
-      return { state: migrated, quarantined: null };
+      return { state: migrated, quarantined: null, migratedFromV1: wasV1 };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Schema validation failed in localStorage';
       const quarantined = quarantineRawPayload(raw, 'localStorage', msg);
       safeLocalStorageRemove(key);
-      return { state: null, quarantined };
+      return { state: null, quarantined, migratedFromV1: false };
     }
   }
 
-  return { state: null, quarantined: null };
+  return { state: null, quarantined: null, migratedFromV1: false };
 }
 
 export function loadProgressSync(): AxiomProgressState {
@@ -196,18 +216,46 @@ export async function loadProgressDetailed(): Promise<LoadProgressDetailedResult
   let quarantined: QuarantinedProgressRecord | null =
     lsCandidate.quarantined ?? getQuarantinedProgress();
   let idbState: AxiomProgressState | null = null;
+  let idbMigratedFromV1 = false;
   let storageError: string | null = null;
 
   const db = await getDb();
   if (db) {
+    if (!quarantined) {
+      try {
+        const idbQuarantine = (await db.get(IDB_STORE, QUARANTINE_STORAGE_KEY)) as
+          | QuarantinedProgressRecord
+          | undefined;
+        if (idbQuarantine && typeof idbQuarantine.raw === 'string') {
+          quarantined = idbQuarantine;
+        }
+      } catch {
+        /* ignore optional quarantine lookup failure */
+      }
+    }
     try {
       const stored = await db.get(IDB_STORE, IDB_KEY);
       if (stored !== undefined && stored !== null) {
         try {
+          idbMigratedFromV1 =
+            typeof stored === 'object' &&
+            stored !== null &&
+            (stored as { schemaVersion?: unknown }).schemaVersion === 1;
           idbState = migrateV1ToV2(stored);
+          if (idbMigratedFromV1) {
+            // N-7: Immediately persist migrated v1 -> v2 back to IndexedDB so stale v1 does not linger
+            try {
+              await db.put(IDB_STORE, idbState, IDB_KEY);
+            } catch (putErr) {
+              storageError =
+                putErr instanceof Error
+                  ? putErr.message
+                  : 'Failed to persist migrated progress to IndexedDB';
+            }
+          }
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Corrupt progress payload in IndexedDB';
-          quarantined = quarantineRawPayload(stored, 'indexedDB', msg);
+          quarantined = quarantineRawPayload(stored, 'indexedDB', msg, db);
           storageError = msg;
         }
       }
@@ -217,6 +265,9 @@ export async function loadProgressDetailed(): Promise<LoadProgressDetailedResult
   }
 
   const lsState = lsCandidate.state;
+  if (lsState && lsCandidate.migratedFromV1) {
+    safeLocalStorageSet(LOCAL_STORAGE_KEY, JSON.stringify(lsState));
+  }
 
   // M-4: Compare updatedAt timestamps between IDB and localStorage and load the newest valid snapshot
   if (idbState && lsState) {
@@ -256,6 +307,7 @@ export async function loadProgressDetailed(): Promise<LoadProgressDetailedResult
     state: createInitialProgressState(),
     quarantined,
     storageError,
+    isNewSeed: !quarantined,
   };
 }
 

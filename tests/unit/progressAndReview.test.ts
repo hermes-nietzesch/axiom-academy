@@ -306,29 +306,69 @@ describe('Progress schema v2 migration, storage quarantine, scheduler S-A..S-F, 
     expect(obj2Derived.independentDeterministicPasses).toBe(0);
     expect(obj2Derived.dimensions.implementation).toBe(false);
 
-    // H-4: Passing lab in assessment mode then hitting 'stopped' logs runtimeEvents without demoting mastery
+    // B-2 / H-4: One lab pass records `implementation` dimension cleanly; full `demonstrated` requires
+    // all required core dimensions (recognition + understanding + implementation + transfer for OBJ2).
+    // Passing lab in assessment mode records historicalIndependentPass, and hitting 'stopped' preserves it.
     act(() => {
       ctx.recordLabGrade({
         labId: 'M01-L01-lab1',
-        code: 'def evaluate_score_record(m, r, b, c): return {}',
+        code: 'raw_score = " 78.5 "\nbonus = 6.5\ntarget_score = 85.0\nparsed_score = float(raw_score)\nbaseline_score = parsed_score\nfinal_score = parsed_score + bonus\nexact_target = (final_score == target_score)\nprint(baseline_score, final_score, exact_target)',
         objectiveIds: ['M01.L01.OBJ2'],
         mode: 'assessment',
         variantId: 'v1',
         result: {
           status: 'ok',
-          stdout: '',
+          stdout: '78.5 85.0 True',
           stderr: '',
           truncated: false,
           durationMs: 10,
           allPassed: true,
-          passedCount: 6,
-          totalCount: 6,
+          passedCount: 8,
+          totalCount: 8,
+          cases: [],
+        },
+      });
+    });
+    expect(ctx.state.objectives['M01.L01.OBJ2']?.dimensions?.implementation).toBe(true);
+    expect(ctx.state.objectives['M01.L01.OBJ2']?.status).toBe('learning');
+    expect(ctx.state.labs['M01-L01-lab1'].historicalIndependentPass).not.toBeNull();
+
+    // Complete remaining required core dimensions for M01.L01.OBJ2 (recognition, understanding, transfer)
+    act(() => {
+      ctx.submitQuizVariantAnswer({
+        quizId: 'M01-L01-Q2',
+        objectiveId: 'M01.L01.OBJ2',
+        selectedOptionId: 'b',
+        correct: true,
+        variantId: 'v1',
+      });
+      ctx.submitPrediction({
+        challengeId: 'M01-L01-PRED1',
+        selectedOptionId: 'opt-c',
+        reasoningNote: '85 is int, "85" is str, float("85") is float.',
+        correct: true,
+      });
+      ctx.recordLabGrade({
+        labId: 'M01-L01-lab2',
+        code: 'raw_gross_kg = " 14.25 "\ntare_kg = 0.25\nexact_limit_kg = 14.0\ngross_kg = float(raw_gross_kg)\nnet_kg = gross_kg - tare_kg\nat_exact_limit = (net_kg == exact_limit_kg)\nwithin_limit = (net_kg <= exact_limit_kg)\nprint(gross_kg, net_kg, at_exact_limit, within_limit)',
+        objectiveIds: ['M01.L01.OBJ2'],
+        mode: 'assessment',
+        variantId: 'v1',
+        result: {
+          status: 'ok',
+          stdout: '14.25 14.0 True True',
+          stderr: '',
+          truncated: false,
+          durationMs: 10,
+          allPassed: true,
+          passedCount: 7,
+          totalCount: 7,
           cases: [],
         },
       });
     });
     expect(ctx.state.objectives['M01.L01.OBJ2']?.status).toBe('demonstrated');
-    expect(ctx.state.labs['M01-L01-lab1'].historicalIndependentPass).not.toBeNull();
+    expect(ctx.state.objectives['M01.L01.OBJ2']?.historicalAttainment).toBe(true);
 
     act(() => {
       ctx.recordLabGrade({
@@ -345,7 +385,7 @@ describe('Progress schema v2 migration, storage quarantine, scheduler S-A..S-F, 
           durationMs: 0,
           allPassed: false,
           passedCount: 0,
-          totalCount: 6,
+          totalCount: 8,
           cases: [],
           errorMessage: 'Execution stopped by learner',
         },
@@ -387,13 +427,38 @@ describe('Progress schema v2 migration, storage quarantine, scheduler S-A..S-F, 
     expect(assisted.status).toBe('learning');
     expect(assisted.nextReviewAt).toBeNull();
 
-    // Independent pass marks demonstrated and schedules 1-day review
+    // Accumulate all required core evidence for M01.L01.OBJ1 -> promotes to demonstrated and schedules 1-day review
     let obj = recordObjectivePractice(assisted, {
+      objectiveId: 'M01.L01.OBJ1',
+      passed: true,
+      hintsUsed: 0,
+      mode: 'practice',
+      evidenceType: 'recognition',
+      nowIso: t0,
+    });
+    obj = recordObjectivePractice(obj, {
+      objectiveId: 'M01.L01.OBJ1',
+      passed: true,
+      hintsUsed: 0,
+      mode: 'practice',
+      evidenceType: 'understanding',
+      nowIso: t0,
+    });
+    obj = recordObjectivePractice(obj, {
       objectiveId: 'M01.L01.OBJ1',
       passed: true,
       hintsUsed: 0,
       mode: 'assessment',
       evidenceType: 'implementation',
+      nowIso: t0,
+    });
+    expect(obj.status).toBe('learning');
+    obj = recordObjectivePractice(obj, {
+      objectiveId: 'M01.L01.OBJ1',
+      passed: true,
+      hintsUsed: 0,
+      mode: 'assessment',
+      evidenceType: 'transfer',
       nowIso: t0,
     });
     expect(obj.status).toBe('demonstrated');
@@ -482,12 +547,35 @@ describe('Progress schema v2 migration, storage quarantine, scheduler S-A..S-F, 
   it('partitions review queue accurately into dueNow, upcoming, and unscheduled and round-trips v2 JSON', () => {
     const t0 = '2026-11-27T10:00:00.000Z';
     const state = createInitialProgressState(t0);
-    state.objectives['M01.L01.OBJ1'] = recordObjectivePractice(undefined, {
+    let obj1 = recordObjectivePractice(undefined, {
+      objectiveId: 'M01.L01.OBJ1',
+      passed: true,
+      mode: 'practice',
+      evidenceType: 'recognition',
+      nowIso: t0,
+    });
+    obj1 = recordObjectivePractice(obj1, {
+      objectiveId: 'M01.L01.OBJ1',
+      passed: true,
+      mode: 'practice',
+      evidenceType: 'understanding',
+      nowIso: t0,
+    });
+    obj1 = recordObjectivePractice(obj1, {
       objectiveId: 'M01.L01.OBJ1',
       passed: true,
       mode: 'assessment',
+      evidenceType: 'implementation',
       nowIso: t0,
     });
+    obj1 = recordObjectivePractice(obj1, {
+      objectiveId: 'M01.L01.OBJ1',
+      passed: true,
+      mode: 'assessment',
+      evidenceType: 'transfer',
+      nowIso: t0,
+    });
+    state.objectives['M01.L01.OBJ1'] = obj1;
     state.notes['M01-L01'] = 'Remember float("nan") edge case.';
 
     const qBefore = getReviewQueue(state, M01_L01.recallItems, t0);

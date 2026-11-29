@@ -649,15 +649,30 @@ describe('B2 Declarative Block Reuse & Dynamic Next-Action Scheduling', () => {
       debugLabPassed: false,
       recommendation: 'strong',
     };
+    const markAllCoreMet = (
+      objectiveId: string,
+      requirements: LessonPack['objectives'][number]['evidenceRequirements'],
+    ) => {
+      let prog: ReturnType<typeof recordObjectivePractice> | undefined;
+      for (const dim of ['recognition', 'understanding', 'implementation', 'transfer'] as const) {
+        if (!requirements[dim]) continue;
+        prog = recordObjectivePractice(prog, {
+          objectiveId,
+          passed: true,
+          mode: dim === 'implementation' || dim === 'transfer' ? 'assessment' : 'practice',
+          evidenceType: dim,
+          requirements,
+          nowIso,
+        });
+      }
+      if (prog) {
+        prog.nextReviewAt = futureReview;
+        state.objectives[objectiveId] = prog;
+      }
+    };
+
     for (const obj of M01_L01.objectives) {
-      const prog = recordObjectivePractice(undefined, {
-        objectiveId: obj.id,
-        passed: true,
-        mode: 'assessment',
-        nowIso,
-      });
-      prog.nextReviewAt = futureReview;
-      state.objectives[obj.id] = prog;
+      markAllCoreMet(obj.id, obj.evidenceRequirements);
     }
 
     // Step 1: M02-L01 untouched -> recommends /learn/M02/M02-L01
@@ -698,14 +713,7 @@ describe('B2 Declarative Block Reuse & Dynamic Next-Action Scheduling', () => {
       ...state.labs['M02-L01-lab1'],
       labId: 'M02-L01-lab2',
     };
-    const obj1Prog = recordObjectivePractice(undefined, {
-      objectiveId: lesson.objectives[0].id,
-      passed: true,
-      mode: 'assessment',
-      nowIso,
-    });
-    obj1Prog.nextReviewAt = futureReview;
-    state.objectives[lesson.objectives[0].id] = obj1Prog;
+    markAllCoreMet(lesson.objectives[0].id, lesson.objectives[0].evidenceRequirements);
 
     const recMastery = computeNextAction(state, nowIso);
     expect(recMastery.to).toBe('/learn/M02/M02-L01');

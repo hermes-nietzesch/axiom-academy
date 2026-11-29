@@ -532,6 +532,21 @@ export function LessonPage() {
                       {status.replace('_', ' ')}
                     </span>
                   </div>
+                  {(state.objectives[obj.id]?.historicalAttainment ||
+                    state.objectives[obj.id]?.legacyUnverified ||
+                    state.objectives[obj.id]?.needsReview) && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem', marginBottom: '0.2rem' }}>
+                      {state.objectives[obj.id]?.historicalAttainment && (
+                        <span className="badge badge-pass">historical</span>
+                      )}
+                      {state.objectives[obj.id]?.legacyUnverified && (
+                        <span className="badge badge-amber">legacy unverified</span>
+                      )}
+                      {state.objectives[obj.id]?.needsReview && (
+                        <span className="badge badge-fail">revision due</span>
+                      )}
+                    </div>
+                  )}
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
                     <InlineCodeText text={obj.observableSkill} />
                   </div>

@@ -180,6 +180,14 @@ export function validateCurriculum(
         seenTestIds.add(tc.id);
       }
 
+      const seenTrialIds = new Set<string>();
+      for (const trial of lab.inputTrials ?? []) {
+        if (seenTrialIds.has(trial.id)) {
+          errors.push(`Duplicate inputTrial ID ${trial.id} in lab ${lab.id}`);
+        }
+        seenTrialIds.add(trial.id);
+      }
+
       if (lab.variants) {
         const seenVariantIds = new Set<string>(['v1']);
         for (const variant of lab.variants) {
@@ -195,6 +203,15 @@ export function validateCurriculum(
               );
             }
             seenVariantTestIds.add(tc.id);
+          }
+          const seenVariantTrialIds = new Set<string>();
+          for (const trial of variant.inputTrials ?? []) {
+            if (seenVariantTrialIds.has(trial.id)) {
+              errors.push(
+                `Duplicate inputTrial ID ${trial.id} in lab ${lab.id} variant ${variant.variantId}`,
+              );
+            }
+            seenVariantTrialIds.add(trial.id);
           }
         }
       }
@@ -239,6 +256,39 @@ export function validateCurriculum(
       }
     }
 
+    // B-3: Check for excessive authored correct-answer position concentration in question sets >= 4 items
+    const correctIndexCounts = new Map<number, number>();
+    let totalQuizItems = 0;
+    const recordAnswerPos = (
+      itemLabel: string,
+      options: Array<{ id: string }>,
+      correctId: string,
+    ) => {
+      const idx = options.findIndex((o) => o.id === correctId);
+      if (idx === -1) return;
+      totalQuizItems += 1;
+      correctIndexCounts.set(idx, (correctIndexCounts.get(idx) ?? 0) + 1);
+      if (options.length < 3) {
+        errors.push(`${itemLabel} must define at least 3 answer options`);
+      }
+    };
+    for (const check of lesson.misconceptionChecks) {
+      recordAnswerPos(check.id, check.options, check.correctOptionId);
+      for (const variant of check.variants ?? []) {
+        recordAnswerPos(`${check.id}:${variant.variantId}`, variant.options, variant.correctOptionId);
+      }
+    }
+    if (totalQuizItems >= 4) {
+      for (const [posIdx, count] of correctIndexCounts.entries()) {
+        const share = count / totalQuizItems;
+        if (share > 0.6) {
+          errors.push(
+            `Lesson ${lesson.lessonId} answer-position concentration too high: option index ${posIdx} holds ${count}/${totalQuizItems} (${Math.round(share * 100)}%, max 60%) correct answers.`,
+          );
+        }
+      }
+    }
+
     const recallById = new Map<string, LessonPack['recallItems'][number]>();
     for (const item of lesson.recallItems) {
       if (seenRecallIds.has(item.id)) {
@@ -262,6 +312,14 @@ export function validateCurriculum(
           errors.push(
             `Understanding check ${uc.id} references unknown objective ${uc.objectiveId}`,
           );
+        }
+        if (uc.mechanismCheck) {
+          const mechOptIds = new Set(uc.mechanismCheck.options.map((o) => o.id));
+          if (!mechOptIds.has(uc.mechanismCheck.correctOptionId)) {
+            errors.push(
+              `Understanding check ${uc.id} mechanismCheck.correctOptionId is not in options`,
+            );
+          }
         }
       }
     }

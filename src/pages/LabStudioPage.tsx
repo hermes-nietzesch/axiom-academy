@@ -183,7 +183,11 @@ export function LabStudioPage() {
                   <div className="telemetry-label" style={{ marginBottom: '0.35rem' }}>
                     public/fixtures/m01_eval_scores.json
                   </div>
-                  <pre style={{ maxHeight: '220px', overflow: 'auto' }}>
+                  <pre
+                    tabIndex={0}
+                    aria-label="Synthetic m01_eval_scores.json fixture preview"
+                    style={{ maxHeight: '220px', overflow: 'auto' }}
+                  >
                     <code>{fixtureJson}</code>
                   </pre>
                 </div>

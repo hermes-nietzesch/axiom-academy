@@ -152,7 +152,12 @@ export function PortfolioPage() {
           <FolderGit2 size={18} aria-hidden="true" />
           12-Module Cumulative Output Plan
         </h2>
-        <div className="data-table-wrap">
+        <div
+          className="data-table-wrap"
+          tabIndex={0}
+          role="region"
+          aria-label="12-module cumulative output plan table"
+        >
           <table className="data-table">
             <thead>
               <tr>

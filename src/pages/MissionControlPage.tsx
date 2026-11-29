@@ -26,6 +26,12 @@ export function MissionControlPage() {
     ({ objective }) =>
       getEffectiveObjectiveStatus(state.objectives[objective.id]) === 'demonstrated',
   ).length;
+  const historicalCount = publishedObjectives.filter(
+    ({ objective }) => Boolean(state.objectives[objective.id]?.historicalAttainment),
+  ).length;
+  const legacyUnverifiedCount = publishedObjectives.filter(
+    ({ objective }) => Boolean(state.objectives[objective.id]?.legacyUnverified),
+  ).length;
 
   const publishedLabs = getAllPublishedLabs();
   const labsPassedCount = publishedLabs.filter(({ lab }) => {
@@ -120,6 +126,16 @@ export function MissionControlPage() {
                 >
                   {demonstratedCount} / {publishedObjectives.length}
                 </strong>
+                {historicalCount > demonstratedCount && (
+                  <span style={{ marginLeft: '0.35rem', fontSize: '0.78rem' }}>
+                    ({historicalCount} historical)
+                  </span>
+                )}
+                {legacyUnverifiedCount > 0 && (
+                  <span style={{ marginLeft: '0.35rem', fontSize: '0.78rem' }}>
+                    ({legacyUnverifiedCount} legacy unverified)
+                  </span>
+                )}
               </span>
               <span>
                 Deterministic labs passed:{' '}

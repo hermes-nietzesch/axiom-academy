@@ -1,9 +1,10 @@
-import type { LabTestCase } from '@curriculum/schemas/lesson.schema';
+import type { LabInputTrial, LabTestCase } from '@curriculum/schemas/lesson.schema';
 import type {
   GradePythonOptions,
   GradeTestResult,
   PyodideDownloadProgress,
   PythonExecutionResult,
+  PythonExecutionStatus,
   PythonGradeResult,
   PythonRuntimeState,
   PythonRuntimeTimings,
@@ -17,7 +18,7 @@ export type { PyodideDownloadProgress } from './types';
 export interface WorkerLike {
   onmessage: ((event: MessageEvent<WorkerOutboundMessage>) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
-  postMessage: (message: WorkerRunRequest) => void;
+  postMessage: (message: WorkerRunRequest & { trials?: Array<{ id: string; overrides: Record<string, unknown> }> }) => void;
   terminate: () => void;
 }
 
@@ -225,22 +226,134 @@ function cloneAssetBundle(bundle: PyodideAssetBundle): PyodideAssetBundle {
   };
 }
 
-function createSessionToken(): string {
-  if (typeof crypto !== 'undefined') {
-    if (typeof crypto.randomUUID === 'function') {
-      return crypto.randomUUID();
-    }
-    if (typeof crypto.getRandomValues === 'function') {
-      const bytes = new Uint8Array(16);
-      crypto.getRandomValues(bytes);
-      return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-    }
+function createCryptoToken(prefix?: string): string {
+  let token: string;
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    token = crypto.randomUUID();
+  } else if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    token = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  } else {
+    throw new Error('Cryptographic random number generator is required for grading security.');
   }
-  return `tok-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return prefix ? `${prefix}-${token}` : token;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+export function evaluateTrialSnapshot(
+  trial: LabInputTrial,
+  rawTrial: unknown,
+): GradeTestResult {
+  if (!isRecord(rawTrial) || typeof rawTrial.status !== 'string') {
+    return {
+      id: trial.id,
+      label: trial.label,
+      passed: false,
+      message: 'Malformed trial execution snapshot.',
+      hintOnFail: trial.hintOnFail,
+    };
+  }
+  if (rawTrial.status !== 'ok') {
+    const err =
+      typeof rawTrial.errorMessage === 'string' && rawTrial.errorMessage
+        ? rawTrial.errorMessage
+        : `Execution ended with ${rawTrial.status}`;
+    return {
+      id: trial.id,
+      label: trial.label,
+      passed: false,
+      message: `Trial failed (${rawTrial.status}): ${err}`,
+      hintOnFail: trial.hintOnFail,
+    };
+  }
+
+  const snapshot = rawTrial.snapshot;
+  if (!isRecord(snapshot) || !isRecord(snapshot.vars)) {
+    return {
+      id: trial.id,
+      label: trial.label,
+      passed: false,
+      message: 'Missing variable snapshot from isolated execution.',
+      hintOnFail: trial.hintOnFail,
+    };
+  }
+
+  const vars = snapshot.vars;
+  for (const [varName, expected] of Object.entries(trial.expectedVars)) {
+    const actual = vars[varName];
+    if (!isRecord(actual) || typeof actual.type !== 'string') {
+      return {
+        id: trial.id,
+        label: trial.label,
+        passed: false,
+        message: `Expected variable '${varName}' to be defined (${expected.type}).`,
+        hintOnFail: trial.hintOnFail,
+      };
+    }
+    if (actual.type !== expected.type) {
+      return {
+        id: trial.id,
+        label: trial.label,
+        passed: false,
+        message: `Variable '${varName}' has type ${actual.type}, expected ${expected.type}.`,
+        hintOnFail: trial.hintOnFail,
+      };
+    }
+    if (expected.type === 'float') {
+      if (actual.nonFinite || typeof actual.value !== 'number') {
+        return {
+          id: trial.id,
+          label: trial.label,
+          passed: false,
+          message: `Variable '${varName}' is non-finite (${String(actual.value)}), expected ${String(expected.value)}.`,
+          hintOnFail: trial.hintOnFail,
+        };
+      }
+      const tolerance = expected.tolerance ?? 1e-6;
+      if (Math.abs(actual.value - Number(expected.value)) > tolerance) {
+        return {
+          id: trial.id,
+          label: trial.label,
+          passed: false,
+          message: `Expected ${varName} == ${String(expected.value)} (got ${String(actual.value)} — check that your code computes from inputs rather than hardcoded numbers).`,
+          hintOnFail: trial.hintOnFail,
+        };
+      }
+    } else if (actual.value !== expected.value) {
+      return {
+        id: trial.id,
+        label: trial.label,
+        passed: false,
+        message: `Expected ${varName} == ${JSON.stringify(expected.value)} (got ${JSON.stringify(actual.value)} — check that your code computes from inputs rather than hardcoded numbers).`,
+        hintOnFail: trial.hintOnFail,
+      };
+    }
+  }
+
+  if (typeof trial.expectedStdout === 'string') {
+    const actualStdout = typeof snapshot.stdout === 'string' ? snapshot.stdout.trim() : '';
+    if (actualStdout !== trial.expectedStdout.trim()) {
+      return {
+        id: trial.id,
+        label: trial.label,
+        passed: false,
+        message: `Expected printed output '${trial.expectedStdout.trim()}', got '${actualStdout}'.`,
+        hintOnFail: trial.hintOnFail,
+      };
+    }
+  }
+
+  return {
+    id: trial.id,
+    label: trial.label,
+    passed: true,
+    message: 'Passed',
+    hintOnFail: trial.hintOnFail,
+  };
 }
 
 /**
@@ -260,7 +373,9 @@ export class IframePythonRunner implements WorkerLike {
   private bootstrapped = false;
   private readyForRequests = false;
   private terminated = false;
-  private queuedRequests: WorkerRunRequest[] = [];
+  private queuedRequests: Array<
+    WorkerRunRequest & { trials?: Array<{ id: string; overrides: Record<string, unknown> }> }
+  > = [];
 
   constructor(onProgress?: (progress: PyodideDownloadProgress) => void) {
     if (typeof document === 'undefined' || typeof window === 'undefined') {
@@ -269,7 +384,7 @@ export class IframePythonRunner implements WorkerLike {
 
     this.onProgress = onProgress;
 
-    this.sessionToken = createSessionToken();
+    this.sessionToken = createCryptoToken('sess');
     const iframe = document.createElement('iframe');
     iframe.setAttribute('sandbox', 'allow-scripts');
     iframe.setAttribute('aria-hidden', 'true');
@@ -294,6 +409,8 @@ export class IframePythonRunner implements WorkerLike {
   private handleWindowMessage(event: MessageEvent): void {
     if (this.terminated) return;
     if (event.source !== this.iframe.contentWindow) return;
+    // Opaque sandbox="allow-scripts" iframe must always present serialized origin "null"
+    if (event.origin !== 'null') return;
     if (!isRecord(event.data) || event.data.channel !== RUNNER_CHANNEL) return;
 
     const data = event.data;
@@ -407,7 +524,9 @@ export class IframePythonRunner implements WorkerLike {
     }
   }
 
-  private dispatchToIframe(req: WorkerRunRequest): void {
+  private dispatchToIframe(
+    req: WorkerRunRequest & { trials?: Array<{ id: string; overrides: Record<string, unknown> }> },
+  ): void {
     if (this.terminated || !this.iframe.contentWindow) return;
     this.iframe.contentWindow.postMessage(
       {
@@ -417,13 +536,17 @@ export class IframePythonRunner implements WorkerLike {
         requestId: req.requestId,
         code: req.code,
         tests: req.tests,
+        constraints: req.constraints,
+        trials: req.trials,
         maxOutputChars: req.maxOutputChars,
       },
       '*',
     );
   }
 
-  postMessage(message: WorkerRunRequest): void {
+  postMessage(
+    message: WorkerRunRequest & { trials?: Array<{ id: string; overrides: Record<string, unknown> }> },
+  ): void {
     if (this.terminated) return;
     if (!this.readyForRequests) {
       this.queuedRequests.push(message);
@@ -488,7 +611,7 @@ export class PythonRuntimeManager {
   private downloadProgress: PyodideDownloadProgress | null = null;
   private listeners = new Set<StateListener>();
   private pending: PendingRequest | null = null;
-  private requestCounter = 0;
+  private usedRequestIds = new Set<string>();
 
   private coldInitMs: number | null = null;
   private warmRunMs: number | null = null;
@@ -578,7 +701,12 @@ export class PythonRuntimeManager {
         return;
       }
 
-      if (!this.pending || this.pending.targetWorker !== worker || msg.requestId !== this.pending.requestId) {
+      if (
+        !this.pending ||
+        this.pending.targetWorker !== worker ||
+        typeof msg.requestId !== 'string' ||
+        msg.requestId !== this.pending.requestId
+      ) {
         return;
       }
 
@@ -770,7 +898,9 @@ export class PythonRuntimeManager {
   }
 
   private sendWorkerRequest(
-    request: Omit<WorkerRunRequest, 'requestId'>,
+    request: Omit<WorkerRunRequest, 'requestId'> & {
+      trials?: Array<{ id: string; overrides: Record<string, unknown> }>;
+    },
     mode: 'run' | 'grade',
     execTimeoutMs: number,
     initTimeoutMs: number,
@@ -779,7 +909,11 @@ export class PythonRuntimeManager {
       this.stop('Superseded by new execution request.');
     }
 
-    const requestId = `req-${++this.requestCounter}`;
+    let requestId = createCryptoToken('req');
+    while (this.usedRequestIds.has(requestId)) {
+      requestId = createCryptoToken('req');
+    }
+    this.usedRequestIds.add(requestId);
     const wasWarm = mode === 'run' && this.worker !== null && this.state === 'ready';
     const targetWorker =
       mode === 'grade' ? this.spawnFreshGradingWorker() : this.ensureRunWorker();
@@ -891,20 +1025,30 @@ export class PythonRuntimeManager {
 
   private buildAbortedGradeResult(
     tests: LabTestCase[],
-    status: PythonExecutionResult['status'],
+    status: PythonExecutionStatus,
     errorMessage: string,
     durationMs: number,
     stdout = '',
     stderr = errorMessage,
     truncated = false,
+    inputTrials: LabInputTrial[] = [],
   ): PythonGradeResult {
-    const skippedCases: GradeTestResult[] = tests.map((t) => ({
-      id: t.id,
-      label: t.label,
-      passed: false,
-      message: errorMessage,
-      hintOnFail: t.hintOnFail,
-    }));
+    const skippedCases: GradeTestResult[] = [
+      ...tests.map((t) => ({
+        id: t.id,
+        label: t.label,
+        passed: false,
+        message: errorMessage,
+        hintOnFail: t.hintOnFail,
+      })),
+      ...inputTrials.map((tr) => ({
+        id: tr.id,
+        label: tr.label,
+        passed: false,
+        message: errorMessage,
+        hintOnFail: tr.hintOnFail,
+      })),
+    ];
     return {
       status,
       stdout,
@@ -912,6 +1056,8 @@ export class PythonRuntimeManager {
       truncated,
       durationMs,
       errorMessage,
+      integrityViolation: status === 'integrity_flagged' ? errorMessage : undefined,
+      constraintViolation: status === 'constraint_violation' ? errorMessage : undefined,
       allPassed: false,
       passedCount: 0,
       totalCount: skippedCases.length,
@@ -921,7 +1067,8 @@ export class PythonRuntimeManager {
 
   /**
    * Executes deterministic grading in a fresh Pyodide instance (H-2) with
-   * per-case namespace isolation (P-3/P-3b) and JS-canonical scoring (H-1).
+   * AST policy enforcement, separate learner/grader calls, per-case namespace
+   * isolation (P-3/P-3b), and trusted parent-JS snapshot evaluation for varied trials.
    */
   async gradeLab(code: string, options: GradePythonOptions): Promise<PythonGradeResult> {
     const timeoutMs = options.timeoutMs ?? DEFAULT_EXEC_TIMEOUT_MS;
@@ -929,12 +1076,17 @@ export class PythonRuntimeManager {
     const maxOutputChars = options.maxOutputChars ?? DEFAULT_MAX_OUTPUT_CHARS;
 
     const canonicalTests = options.tests;
+    const inputTrials = options.inputTrials ?? [];
     if (canonicalTests.length === 0) {
       return this.buildAbortedGradeResult(
         canonicalTests,
         'worker_error',
         'No canonical test cases provided.',
         0,
+        '',
+        'No canonical test cases provided.',
+        false,
+        inputTrials,
       );
     }
 
@@ -943,6 +1095,8 @@ export class PythonRuntimeManager {
         type: 'grade',
         code,
         tests: canonicalTests.map((t) => ({ id: t.id, code: t.code })),
+        constraints: options.constraints,
+        trials: inputTrials.map((tr) => ({ id: tr.id, overrides: tr.overrides })),
         maxOutputChars,
       },
       'grade',
@@ -956,6 +1110,10 @@ export class PythonRuntimeManager {
         res.kind === 'ok' ? 'worker_error' : res.kind,
         res.errorMessage ?? 'Execution aborted.',
         res.durationMs,
+        '',
+        res.errorMessage ?? 'Execution aborted.',
+        false,
+        inputTrials,
       );
     }
 
@@ -965,7 +1123,10 @@ export class PythonRuntimeManager {
       stderr?: unknown;
       truncated?: unknown;
       errorMessage?: unknown;
+      integrityViolation?: unknown;
+      constraintViolation?: unknown;
       cases?: unknown;
+      trialSnapshots?: unknown;
     };
 
     try {
@@ -976,13 +1137,19 @@ export class PythonRuntimeManager {
         'worker_error',
         'Malformed grading payload returned by Python runner.',
         res.durationMs,
+        '',
+        'Malformed grading payload returned by Python runner.',
+        false,
+        inputTrials,
       );
     }
 
     const status =
       parsed.status === 'ok' ||
       parsed.status === 'syntax_error' ||
-      parsed.status === 'runtime_error'
+      parsed.status === 'runtime_error' ||
+      parsed.status === 'integrity_flagged' ||
+      parsed.status === 'constraint_violation'
         ? parsed.status
         : null;
     const stdout = typeof parsed.stdout === 'string' ? parsed.stdout : '';
@@ -990,16 +1157,41 @@ export class PythonRuntimeManager {
     const truncated = Boolean(parsed.truncated);
     const errorMessage =
       typeof parsed.errorMessage === 'string' ? parsed.errorMessage : undefined;
+    const integrityViolation =
+      typeof parsed.integrityViolation === 'string' ? parsed.integrityViolation : undefined;
+    const constraintViolation =
+      typeof parsed.constraintViolation === 'string' ? parsed.constraintViolation : undefined;
+
+    if (status === 'integrity_flagged' || status === 'constraint_violation') {
+      const flagMsg =
+        integrityViolation ||
+        constraintViolation ||
+        errorMessage ||
+        (status === 'integrity_flagged'
+          ? 'Integrity check flagged.'
+          : 'Exercise syntax constraint violated.');
+      return this.buildAbortedGradeResult(
+        canonicalTests,
+        status,
+        flagMsg,
+        res.durationMs,
+        stdout,
+        stderr || flagMsg,
+        truncated,
+        inputTrials,
+      );
+    }
 
     if (!status || !Array.isArray(parsed.cases) || parsed.cases.length !== canonicalTests.length) {
       return this.buildAbortedGradeResult(
         canonicalTests,
-        'worker_error',
+        'integrity_flagged',
         'Grading integrity check failed: returned test case count mismatched canonical suite.',
         res.durationMs,
         stdout,
         stderr || 'Grading integrity check failed.',
         truncated,
+        inputTrials,
       );
     }
 
@@ -1018,12 +1210,13 @@ export class PythonRuntimeManager {
       ) {
         return this.buildAbortedGradeResult(
           canonicalTests,
-          'worker_error',
+          'integrity_flagged',
           'Grading integrity check failed: returned test case IDs mismatched canonical suite.',
           res.durationMs,
           stdout,
           stderr || 'Grading integrity check failed.',
           truncated,
+          inputTrials,
         );
       }
       seenIds.add(rawCase.id);
@@ -1041,6 +1234,31 @@ export class PythonRuntimeManager {
       });
     }
 
+    if (inputTrials.length > 0) {
+      if (status !== 'ok') {
+        for (const trial of inputTrials) {
+          validatedCases.push({
+            id: trial.id,
+            label: trial.label,
+            passed: false,
+            message: `Skipped due to ${status}: ${errorMessage ?? 'Execution failed'}`,
+            hintOnFail: trial.hintOnFail,
+          });
+        }
+      } else {
+        const snapshots = Array.isArray(parsed.trialSnapshots) ? parsed.trialSnapshots : [];
+        const snapshotById = new Map<string, unknown>();
+        for (const s of snapshots) {
+          if (isRecord(s) && typeof s.id === 'string') {
+            snapshotById.set(s.id, s);
+          }
+        }
+        for (const trial of inputTrials) {
+          validatedCases.push(evaluateTrialSnapshot(trial, snapshotById.get(trial.id)));
+        }
+      }
+    }
+
     const passedCount = validatedCases.filter((c) => c.passed).length;
     const totalCount = validatedCases.length;
     const allPassed = status === 'ok' && totalCount > 0 && passedCount === totalCount;
@@ -1056,6 +1274,7 @@ export class PythonRuntimeManager {
       passedCount,
       totalCount,
       cases: validatedCases,
+      gradingChannel: inputTrials.length > 0 ? 'snapshot_trusted_js' : 'isolated_test_call',
     };
   }
 }

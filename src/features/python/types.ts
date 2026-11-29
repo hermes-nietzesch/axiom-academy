@@ -1,4 +1,8 @@
-import type { LabTestCase } from '@curriculum/schemas/lesson.schema';
+import type {
+  LabConstraints,
+  LabInputTrial,
+  LabTestCase,
+} from '@curriculum/schemas/lesson.schema';
 
 export type PythonRuntimeState = 'idle' | 'loading' | 'ready' | 'running' | 'error';
 
@@ -23,13 +27,37 @@ export interface GradeTestResult {
   hintOnFail: string;
 }
 
+export type PythonExecutionStatus =
+  | 'ok'
+  | 'syntax_error'
+  | 'runtime_error'
+  | 'timeout'
+  | 'stopped'
+  | 'worker_error'
+  | 'integrity_flagged'
+  | 'constraint_violation';
+
+export interface PythonSnapshotVar {
+  type: string;
+  repr?: string;
+  value?: unknown;
+  nonFinite?: boolean;
+}
+
+export interface PythonExecutionSnapshot {
+  stdout: string;
+  vars: Record<string, PythonSnapshotVar>;
+}
+
 export interface PythonExecutionResult {
-  status: 'ok' | 'syntax_error' | 'runtime_error' | 'timeout' | 'stopped' | 'worker_error';
+  status: PythonExecutionStatus;
   stdout: string;
   stderr: string;
   truncated: boolean;
   durationMs: number;
   errorMessage?: string;
+  integrityViolation?: string;
+  constraintViolation?: string;
 }
 
 export interface PythonGradeResult extends PythonExecutionResult {
@@ -37,6 +65,7 @@ export interface PythonGradeResult extends PythonExecutionResult {
   passedCount: number;
   totalCount: number;
   cases: GradeTestResult[];
+  gradingChannel?: 'snapshot_trusted_js' | 'isolated_test_call';
 }
 
 export interface PythonRuntimeTimings {
@@ -51,6 +80,8 @@ export interface WorkerRunRequest {
   script?: string;
   code?: string;
   tests?: GradeTestSpec[];
+  constraints?: LabConstraints;
+  inputTrials?: LabInputTrial[];
   maxOutputChars?: number;
 }
 
@@ -87,4 +118,6 @@ export interface RunPythonOptions {
 
 export interface GradePythonOptions extends RunPythonOptions {
   tests: LabTestCase[];
+  constraints?: LabConstraints;
+  inputTrials?: LabInputTrial[];
 }

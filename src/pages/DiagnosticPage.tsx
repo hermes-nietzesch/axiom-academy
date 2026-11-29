@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CheckCircle2, XCircle } from 'lucide-react';
 import { M01_DIAGNOSTIC } from '@curriculum/index';
 import { useProgress } from '@/features/progress/ProgressContext';
+import { deterministicShuffle, positionLetter } from '@/features/assessment/shuffleOptions';
 import { PythonLabWorkspace } from '@/components/labs/PythonLabWorkspace';
 
 export function DiagnosticPage() {
@@ -89,12 +90,19 @@ export function DiagnosticPage() {
                   )}
                 </div>
                 <p style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{q.prompt}</p>
-                <pre style={{ marginBottom: 'var(--space-3)' }}>
+                <pre
+                  tabIndex={0}
+                  aria-label={`Diagnostic prompt ${idx + 1} code`}
+                  style={{ marginBottom: 'var(--space-3)' }}
+                >
                   <code>{q.codeSnippet}</code>
                 </pre>
 
                 <div className="choice-list" role="radiogroup" aria-label={`Diagnostic prompt ${idx + 1}`}>
-                  {q.options.map((opt) => {
+                  {deterministicShuffle(
+                    q.options,
+                    `${state.assessmentSeed ?? 'default'}:${q.id}:v1`,
+                  ).map((opt, optIdx) => {
                     const isSelected = selected === opt.id;
                     let cls = 'choice-option';
                     if (submitted) {
@@ -107,6 +115,7 @@ export function DiagnosticPage() {
                     return (
                       <button
                         key={opt.id}
+                        data-option-id={opt.id}
                         type="button"
                         role="radio"
                         aria-checked={isSelected}
@@ -116,7 +125,7 @@ export function DiagnosticPage() {
                         }
                       >
                         <span className="mono" style={{ fontWeight: 600 }}>
-                          {opt.id.toUpperCase()}.
+                          {positionLetter(optIdx)}.
                         </span>
                         <code>{opt.text}</code>
                       </button>

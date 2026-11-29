@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CheckCircle2, LockOpen, XCircle } from 'lucide-react';
 import type { LessonPack } from '@curriculum/schemas/lesson.schema';
 import { useProgress } from '@/features/progress/ProgressContext';
+import { deterministicShuffle } from '@/features/assessment/shuffleOptions';
 
 export function PredictionChallenge({
   challenge,
@@ -14,6 +15,34 @@ export function PredictionChallenge({
   const [selectedId, setSelectedId] = useState<string>(saved?.selectedOptionId ?? '');
   const [reasoning, setReasoning] = useState<string>(saved?.reasoningNote ?? '');
   const [errorMsg, setErrorMsg] = useState<string>('');
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const displayedOptions = deterministicShuffle(
+    challenge.options,
+    `${state.assessmentSeed ?? 'default'}:${challenge.id}:v1`,
+  );
+
+  const selectedIdx = displayedOptions.findIndex((o) => o.id === selectedId);
+  const rovingIdx = selectedIdx >= 0 ? selectedIdx : 0;
+
+  const handleRadioKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    optIdx: number,
+  ) => {
+    if (saved?.revealed) return;
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+      nextIdx = (optIdx + 1) % displayedOptions.length;
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+      nextIdx = (optIdx - 1 + displayedOptions.length) % displayedOptions.length;
+    }
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const nextOpt = displayedOptions[nextIdx];
+      setSelectedId(nextOpt.id);
+      optionRefs.current[nextIdx]?.focus();
+    }
+  };
 
   const handleReveal = () => {
     if (!selectedId) {
@@ -53,7 +82,7 @@ export function PredictionChallenge({
       </pre>
 
       <div className="choice-list" role="radiogroup" aria-label="Predicted stdout options">
-        {challenge.options.map((opt) => {
+        {displayedOptions.map((opt, optIdx) => {
           const isSelected = selectedId === opt.id;
           const isRevealed = Boolean(saved?.revealed);
           const isCorrectOption = opt.id === challenge.correctOptionId;
@@ -68,10 +97,16 @@ export function PredictionChallenge({
           return (
             <button
               key={opt.id}
+              data-option-id={opt.id}
+              ref={(el) => {
+                optionRefs.current[optIdx] = el;
+              }}
               type="button"
               role="radio"
               aria-checked={isSelected}
+              tabIndex={optIdx === rovingIdx ? 0 : -1}
               className={cls}
+              onKeyDown={(e) => handleRadioKeyDown(e, optIdx)}
               onClick={() => !saved?.revealed && setSelectedId(opt.id)}
               disabled={Boolean(saved?.revealed)}
             >

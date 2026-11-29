@@ -101,7 +101,12 @@ export function ExamDemoPage() {
       {/* Anchored 100-Point Rubric */}
       <section className="panel" aria-labelledby="rubric-heading">
         <h2 id="rubric-heading">Anchored Grading Rubric (100 Points · Formative Target ≥ 80)</h2>
-        <div className="data-table-wrap">
+        <div
+          className="data-table-wrap"
+          tabIndex={0}
+          role="region"
+          aria-label="Anchored 100-point grading rubric table"
+        >
           <table className="data-table">
             <thead>
               <tr>

@@ -73,6 +73,30 @@ export const LabTestCaseSchema = z.object({
   hintOnFail: z.string().min(1),
 });
 
+export const LabConstraintsSchema = z.object({
+  forbidImports: z.boolean().optional(),
+  allowedImports: z.array(z.string().min(1)).optional(),
+  forbidDefs: z.boolean().optional(),
+  forbidControlFlow: z.boolean().optional(),
+  forbidDunderAccess: z.boolean().optional(),
+  forbidDynamicExec: z.boolean().optional(),
+});
+
+export const LabExpectedVarSchema = z.object({
+  type: z.enum(['int', 'float', 'str', 'bool', 'NoneType']),
+  value: z.union([z.number(), z.string(), z.boolean(), z.null()]),
+  tolerance: z.number().nonnegative().optional(),
+});
+
+export const LabInputTrialSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  overrides: z.record(z.string().min(1), z.union([z.string(), z.number(), z.boolean()])),
+  expectedVars: z.record(z.string().min(1), LabExpectedVarSchema),
+  expectedStdout: z.string().optional(),
+  hintOnFail: z.string().min(1),
+});
+
 export const LabVariantSchema = z.object({
   variantId: z.string().min(1),
   title: z.string().min(1),
@@ -84,6 +108,8 @@ export const LabVariantSchema = z.object({
   solutionExplanation: z.string().min(1),
   expectedOutputs: z.array(z.string().min(1)).min(1),
   tests: z.array(LabTestCaseSchema).min(1),
+  constraints: LabConstraintsSchema.optional(),
+  inputTrials: z.array(LabInputTrialSchema).optional(),
   contentVersion: z.string().min(1).optional(),
   testVersion: z.string().min(1).optional(),
 });
@@ -114,6 +140,8 @@ export const LabDefinitionSchema = z.object({
   }),
   expectedOutputs: z.array(z.string().min(1)).min(1),
   tests: z.array(LabTestCaseSchema).min(1),
+  constraints: LabConstraintsSchema.optional(),
+  inputTrials: z.array(LabInputTrialSchema).optional(),
   contentVersion: z.string().min(1).optional(),
   testVersion: z.string().min(1).optional(),
   optionalStretch: z.boolean().optional(),
@@ -259,6 +287,21 @@ export const TransferChallengeSchema = z.object({
   successCriteria: z.array(z.string().min(1)).min(1),
 });
 
+export const MechanismCheckItemSchema = z.object({
+  id: z.string().min(1),
+  prompt: z.string().min(1),
+  options: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        text: z.string().min(1),
+      }),
+    )
+    .min(3),
+  correctOptionId: z.string().min(1),
+  explanation: z.string().min(1),
+});
+
 export const UnderstandingCheckSchema = z.object({
   id: z.string().min(1),
   objectiveId: z.string().min(1),
@@ -267,6 +310,7 @@ export const UnderstandingCheckSchema = z.object({
   codeSnippet: z.string().optional(),
   expectedConcepts: z.array(z.string().min(1)).min(1),
   rubricHint: z.string().min(1),
+  mechanismCheck: MechanismCheckItemSchema.optional(),
 });
 
 export const ExperimentPresetSchema = z.object({
@@ -369,6 +413,7 @@ export const RetrievalPromptBlockSchema = z.object({
   codeSnippet: z.string().optional(),
   expectedConcepts: z.array(z.string().min(1)).min(1),
   rubricHint: z.string().min(1),
+  mechanismCheck: MechanismCheckItemSchema.optional(),
 });
 
 export const QuickReferenceBlockSchema = z.object({
@@ -497,6 +542,10 @@ export type LessonPack = z.infer<typeof LessonPackSchema>;
 export type LabDefinition = z.infer<typeof LabDefinitionSchema>;
 export type LabVariant = z.infer<typeof LabVariantSchema>;
 export type LabTestCase = z.infer<typeof LabTestCaseSchema>;
+export type LabConstraints = z.infer<typeof LabConstraintsSchema>;
+export type LabInputTrial = z.infer<typeof LabInputTrialSchema>;
+export type LabExpectedVar = z.infer<typeof LabExpectedVarSchema>;
+export type MechanismCheckItem = z.infer<typeof MechanismCheckItemSchema>;
 export type RecallItem = z.infer<typeof RecallItemSchema>;
 export type DiagnosticPack = z.infer<typeof DiagnosticPackSchema>;
 export type MisconceptionCheck = z.infer<typeof MisconceptionCheckSchema>;

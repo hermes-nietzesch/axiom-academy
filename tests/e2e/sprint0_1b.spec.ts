@@ -289,13 +289,13 @@ test.describe('AXIOM Sprint 0.1B — Instruments, Focus/Workbench, Benchmarks & 
     await stepperNav.getByRole('button', { name: /4\.\s*Engineering Task/i }).click();
     await expect(page.getByRole('heading', { name: 'Your First Engineering Task' })).toBeVisible();
 
-    // 7. Top-level Lab 1 (Independent Assessment Mode): starter fails, top-level solution passes 6/6
+    // 7. Top-level Lab 1 (Independent Assessment Mode): starter fails, top-level solution passes 8/8
     const lab1Block = page.locator('#M01-L01-B-LAB1');
     await lab1Block.scrollIntoViewIfNeeded();
     await expect(lab1Block.getByText(/Assessment Mode \(Unassisted\)/i)).toBeVisible();
 
     await lab1Block.getByRole('button', { name: /Run Tests/i }).click();
-    await expect(lab1Block.getByText('1/6 Passed')).toBeVisible({ timeout: 45_000 });
+    await expect(lab1Block.getByText('1/8 Passed')).toBeVisible({ timeout: 45_000 });
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, 'desktop-1440-dark-independent-assessment.png'),
     });
@@ -312,14 +312,14 @@ test.describe('AXIOM Sprint 0.1B — Instruments, Focus/Workbench, Benchmarks & 
     ].join('\n');
     await replaceLabCodeMirror(page, lab1Block, topLevelSolution);
     await lab1Block.getByRole('button', { name: /Run Tests/i }).click();
-    await expect(lab1Block.getByText('6/6 Passed (Independent)')).toBeVisible({ timeout: 45_000 });
+    await expect(lab1Block.getByText('8/8 Passed (Independent)')).toBeVisible({ timeout: 45_000 });
 
     // 8. Desktop Lab Studio & Feedback/Reassessment screenshots (/lab/M01-L01-lab2)
     await page.goto('/lab/M01-L01-lab2');
     await expect(page.getByText(/Assessment Mode \(Unassisted\)/i)).toBeVisible();
     await page.getByRole('button', { name: 'Practice Mode' }).click();
     await page.getByRole('button', { name: /Run Tests/i }).click();
-    await expect(page.getByText(/\/5 Passed/)).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText(/\/7 Passed/)).toBeVisible({ timeout: 45_000 });
     await page.getByRole('button', { name: /Reveal Hint \(0\/3\)/i }).click();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, 'desktop-1440-dark-feedback-reassessment.png'),
@@ -328,7 +328,7 @@ test.describe('AXIOM Sprint 0.1B — Instruments, Focus/Workbench, Benchmarks & 
     await page.getByRole('button', { name: /Switch to Fresh Assessment Variant/i }).click();
     await replaceLabCodeMirror(page, page.locator('main'), M01_L01.independentExercise[1].variants[0].solutionCode);
     await page.getByRole('button', { name: /Run Tests/i }).click();
-    await expect(page.getByText('3/3 Passed (Independent)')).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText('7/7 Passed (Independent)')).toBeVisible({ timeout: 45_000 });
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, 'desktop-1440-dark-lab-studio.png'),
     });

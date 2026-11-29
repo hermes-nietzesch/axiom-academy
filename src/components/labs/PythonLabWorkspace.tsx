@@ -73,15 +73,21 @@ export function PythonLabWorkspace({
       (activeVariantId === 'v1' &&
         ((savedLab?.hintsRevealed ?? 0) > 0 || savedLab?.solutionRevealed)),
   );
+  const isVariantAlreadyPassed = Boolean(
+    savedLab?.historicalIndependentPass?.variantId === activeVariantId ||
+      savedLab?.attempts.some(
+        (a) => a.allPassed && a.independent && (a.variantId ?? 'v1') === activeVariantId,
+      ),
+  );
 
   const isDiagnostic = mode === 'diagnostic';
   const [selectedMode, setSelectedMode] = useState<'practice' | 'assessment'>(() =>
-    mode === 'practice' ? 'practice' : 'assessment',
+    mode === 'practice' || isVariantAlreadyPassed ? 'practice' : 'assessment',
   );
 
   const effectiveMode: 'diagnostic' | 'practice' | 'assessment' = isDiagnostic
     ? 'diagnostic'
-    : isVariantAssisted
+    : isVariantAssisted || isVariantAlreadyPassed
       ? 'practice'
       : selectedMode;
 
@@ -161,7 +167,7 @@ export function PythonLabWorkspace({
   const handleSelectMode = (nextMode: 'practice' | 'assessment') => {
     if (isDiagnostic) return;
     if (nextMode === 'assessment') {
-      if (isVariantAssisted) return;
+      if (isVariantAssisted || isVariantAlreadyPassed) return;
       setSelectedMode('assessment');
       return;
     }
@@ -222,6 +228,8 @@ export function PythonLabWorkspace({
     try {
       const res = await sharedPythonRuntime.gradeLab(code, {
         tests: resolvedLab.tests,
+        constraints: resolvedLab.constraints,
+        inputTrials: resolvedLab.inputTrials,
         timeoutMs: lab.resourceLimits.timeoutMs,
         maxOutputChars: lab.resourceLimits.maxOutputChars,
       });
@@ -333,6 +341,8 @@ export function PythonLabWorkspace({
     gradeResult?.status === 'worker_error';
 
   const progressPercent = downloadProgress?.percent ?? null;
+  const expectedCheckCount =
+    resolvedLab.tests.length + (resolvedLab.inputTrials?.length ?? 0);
 
   const editorPane = (
     <div style={{ minWidth: 0 }}>
@@ -355,7 +365,7 @@ export function PythonLabWorkspace({
             disabled={isBusy}
           >
             <CheckCircle2 size={14} aria-hidden="true" />
-            <span>Run Tests ({resolvedLab.tests.length})</span>
+            <span>Run Tests ({expectedCheckCount})</span>
           </button>
 
           <button
@@ -558,7 +568,7 @@ export function PythonLabWorkspace({
           {!activeResult ? (
             <span style={{ color: 'var(--text-muted)' }}>
               {runtimeDetail}. Click <strong>Run</strong> to execute your script or{' '}
-              <strong>Run Tests</strong> to verify all {resolvedLab.tests.length} deterministic
+              <strong>Run Tests</strong> to verify all {expectedCheckCount} deterministic
               checks.
             </span>
           ) : (
@@ -603,13 +613,22 @@ export function PythonLabWorkspace({
           }}
         >
           <h4 style={{ margin: 0, fontSize: '0.92rem' }}>
-            Deterministic Test Suite ({resolvedLab.tests.length} cases · Variant{' '}
+            Deterministic Test Suite ({expectedCheckCount} cases · Variant{' '}
             {resolvedLab.variantId})
           </h4>
           {gradeResult && (
-            <span className={`badge ${gradeResult.allPassed ? 'badge-pass' : 'badge-fail'}`}>
-              {gradeResult.passedCount}/{gradeResult.totalCount} Passed
+            <span
+              className={`badge ${
+                gradeResult.allPassed && gradeResult.status === 'ok' ? 'badge-pass' : 'badge-fail'
+              }`}
+            >
+              {gradeResult.status === 'integrity_flagged'
+                ? `Integrity Check Flagged (0/${gradeResult.totalCount} Passed)`
+                : gradeResult.status === 'constraint_violation'
+                  ? `Syntax Constraint Violated (0/${gradeResult.totalCount} Passed)`
+                  : `${gradeResult.passedCount}/${gradeResult.totalCount} Passed`}
               {gradeResult.allPassed &&
+                gradeResult.status === 'ok' &&
                 (isDiagnostic
                   ? ' (Diagnostic)'
                   : isVariantAssisted
@@ -618,6 +637,28 @@ export function PythonLabWorkspace({
             </span>
           )}
         </div>
+
+        {gradeResult &&
+          (gradeResult.status === 'integrity_flagged' ||
+            gradeResult.status === 'constraint_violation') && (
+            <div
+              className="callout callout-fail"
+              role="alert"
+              data-testid="lab-policy-alert"
+              style={{ marginBottom: 'var(--space-3)' }}
+            >
+              <div className="callout-title">
+                {gradeResult.status === 'integrity_flagged'
+                  ? 'Integrity Violation Detected — No Credit Awarded'
+                  : 'Exercise Syntax Constraint Violated'}
+              </div>
+              <p style={{ margin: 0, fontSize: '0.85rem' }}>
+                {gradeResult.integrityViolation ??
+                  gradeResult.constraintViolation ??
+                  gradeResult.errorMessage}
+              </p>
+            </div>
+          )}
 
         {!gradeResult ? (
           <div
@@ -836,7 +877,9 @@ export function PythonLabWorkspace({
               </span>
             ) : (
               <span className="badge badge-amber">
-                Practice Mode (Hints &amp; Diagnostics Enabled)
+                {isVariantAlreadyPassed
+                  ? 'Practice Mode (Historical Pass Preserved)'
+                  : 'Practice Mode (Hints & Diagnostics Enabled)'}
               </span>
             )}
             {savedLab?.historicalIndependentPass && (
@@ -885,12 +928,14 @@ export function PythonLabWorkspace({
               <button
                 type="button"
                 className={`btn btn-sm ${effectiveMode === 'assessment' ? 'btn-primary' : ''}`}
-                disabled={isVariantAssisted}
+                disabled={isVariantAssisted || isVariantAlreadyPassed}
                 onClick={() => handleSelectMode('assessment')}
                 title={
                   isVariantAssisted
                     ? 'Variant already assisted — switch to a fresh variant for independent assessment'
-                    : 'Hide hints, pitfalls, and solutions to earn independent mastery credit'
+                    : isVariantAlreadyPassed
+                      ? 'Variant already passed independently — subsequent runs are practice unless you switch to a fresh variant'
+                      : 'Hide hints, pitfalls, and solutions to earn independent mastery credit'
                 }
               >
                 Independent Assessment Mode
@@ -905,7 +950,7 @@ export function PythonLabWorkspace({
             </div>
           )}
 
-          {!isDiagnostic && isVariantAssisted && unseenVariantId && (
+          {!isDiagnostic && (isVariantAssisted || isVariantAlreadyPassed) && unseenVariantId && (
             <button
               type="button"
               className="btn btn-sm btn-primary"

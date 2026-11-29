@@ -66,11 +66,11 @@
       "options": [
         {
           "id": "a",
-          "text": "False"
+          "text": "True"
         },
         {
           "id": "b",
-          "text": "True"
+          "text": "False"
         },
         {
           "id": "c",
@@ -81,7 +81,7 @@
           "text": "ValueError"
         }
       ],
-      "correctOptionId": "b",
+      "correctOptionId": "a",
       "explanation": "`bool(s)` checks whether a string is non-empty, NOT whether its text spells `'True'` or `'False'`. Because `\"False\"` has length 5, `bool(\"False\")` returns `True` — a classic silent bug in evaluation pipelines."
     }
   ],
@@ -132,6 +132,14 @@
     "expectedOutputs": [
       "{'valid': True, 'delta': 6.5, 'improved': True}"
     ],
+    "constraints": {
+      "forbidImports": false,
+      "allowedImports": ["math"],
+      "forbidDefs": false,
+      "forbidControlFlow": false,
+      "forbidDunderAccess": true,
+      "forbidDynamicExec": true
+    },
     "contentVersion": "0.2.0",
     "testVersion": "0.2.0",
     "tests": [

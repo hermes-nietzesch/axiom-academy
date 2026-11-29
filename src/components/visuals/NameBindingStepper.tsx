@@ -441,6 +441,12 @@ function simulateScript(lines: string[]): { steps: SimStep[]; parseError: string
       const isNum = (o: PyObj) =>
         o.typeName === 'int' || o.typeName === 'float' || o.typeName === 'bool';
       if (!isNum(left.obj) || !isNum(right.obj)) {
+        if (op === '+' && left.obj.typeName === 'str') {
+          return {
+            ok: false,
+            error: `TypeError: can only concatenate str (not "${right.obj.typeName}") to str`,
+          };
+        }
         return {
           ok: false,
           error: `TypeError: unsupported operand type(s) for ${op}: '${left.obj.typeName}' and '${right.obj.typeName}'`,
@@ -1011,7 +1017,12 @@ export function NameBindingStepper({ defaultScenarioId }: NameBindingStepperProp
   );
 
   const accessibleStateTable = activeStep ? (
-    <div className="data-table-wrap">
+    <div
+      className="data-table-wrap"
+      tabIndex={0}
+      role="region"
+      aria-label="Variable bindings state table"
+    >
       <table
         className="data-table"
         aria-label="Accessible textual state table of variable bindings before and after current line"

@@ -134,7 +134,12 @@ export function ModuleOverviewPage() {
           {/* Objective Mastery Table */}
           <section className="panel" aria-labelledby="m01-obj-heading">
             <h2 id="m01-obj-heading">Lesson 01 Observable Objectives</h2>
-            <div className="data-table-wrap">
+            <div
+              className="data-table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-label="Lesson 01 observable objectives and competency dimensions table"
+            >
               <table className="data-table">
                 <thead>
                   <tr>

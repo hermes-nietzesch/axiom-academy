@@ -290,15 +290,15 @@ describe('PythonRuntimeManager isolation, lazy load, L-4 initTimer, stop, timing
     expect(workers[1].terminated).toBe(true);
     expect(workers[0].terminated).toBe(false);
 
-    // Tampered case ID is rejected as worker_error (H-1)
+    // Tampered case ID is rejected as integrity_flagged (H-1 / B-1)
     const tampered = await manager.gradeLab('x = 1', { tests: canonicalTests });
-    expect(tampered.status).toBe('worker_error');
+    expect(tampered.status).toBe('integrity_flagged');
     expect(tampered.allPassed).toBe(false);
     expect(tampered.errorMessage).toContain('IDs mismatched');
 
-    // Mismatched case count is rejected as worker_error (H-1)
+    // Mismatched case count is rejected as integrity_flagged (H-1 / B-1)
     const badCount = await manager.gradeLab('x = 1', { tests: canonicalTests });
-    expect(badCount.status).toBe('worker_error');
+    expect(badCount.status).toBe('integrity_flagged');
     expect(badCount.allPassed).toBe(false);
     expect(badCount.errorMessage).toContain('count mismatched');
   });

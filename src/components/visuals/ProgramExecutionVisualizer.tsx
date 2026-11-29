@@ -801,7 +801,12 @@ export function ProgramExecutionVisualizer({
 
   const accessibleTraceTable = useMemo(
     () => (
-      <div className="data-table-wrap">
+      <div
+        className="data-table-wrap"
+        tabIndex={0}
+        role="region"
+        aria-label="Program execution trace log table"
+      >
         <table
           className="data-table"
           aria-label="Accessible textual execution trace log"

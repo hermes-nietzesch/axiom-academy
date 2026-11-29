@@ -7,6 +7,11 @@
   to = "/index.html"
   status = 200
 
+# N-1 Production Security Gate:
+# - `/*` applies strict framing lockout (`X-Frame-Options: DENY`, `frame-ancestors 'none'`).
+# - `/python-runner.html` overrides framing headers specifically for the same-origin
+#   `sandbox="allow-scripts"` iframe (`X-Frame-Options: SAMEORIGIN`, `frame-ancestors 'self'`).
+# Verify actual HTTP headers on the Netlify deploy preview with `curl -sI` before release.
 [[headers]]
   for = "/*"
   [headers.values]

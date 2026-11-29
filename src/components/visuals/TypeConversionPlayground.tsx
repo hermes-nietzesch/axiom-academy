@@ -23,7 +23,7 @@ export interface TypeConversionPlaygroundProps {
 }
 
 type PyValue =
-  | { kind: 'int'; value: number; repr: string }
+  | { kind: 'int'; value: number; bigVal?: bigint; repr: string }
   | { kind: 'float'; value: number; repr: string }
   | { kind: 'str'; value: string; repr: string }
   | { kind: 'bool'; value: boolean; repr: string }
@@ -331,13 +331,25 @@ function formatPyFloat(n: number): string {
   if (Number.isNaN(n)) return 'nan';
   if (!Number.isFinite(n)) return n > 0 ? 'inf' : '-inf';
   if (Object.is(n, -0)) return '-0.0';
+  const abs = Math.abs(n);
+  if (abs >= 1e16 || (n !== 0 && abs < 1e-4)) {
+    return n.toExponential().replace(/e([+-])(\d)$/, 'e$10$2');
+  }
   const s = String(n);
   if (!s.includes('.') && !s.includes('e') && !s.includes('E')) return `${s}.0`;
   return s;
 }
 
 function formatPyStrRepr(s: string): string {
-  return `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+  const escapedCommon = s
+    .replace(/\\/g, '\\\\')
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/\t/g, '\\t');
+  if (s.includes("'") && !s.includes('"')) {
+    return `"${escapedCommon}"`;
+  }
+  return `'${escapedCommon.replace(/'/g, "\\'")}'`;
 }
 
 function findFirstInvalidChar(text: string, allowDecimal: boolean): { char: string; index: number } | null {
@@ -377,10 +389,17 @@ export function parsePythonLiteral(rawInput: string): { value: PyValue } | { err
       if (ch === '\\' && i + 1 < body.length) {
         const next = body[i + 1];
         if (next === 'n') parsed += '\n';
+        else if (next === 'r') parsed += '\r';
         else if (next === 't') parsed += '\t';
         else if (next === '\\') parsed += '\\';
-        else if (next === quote) parsed += quote;
-        else parsed += ch + next;
+        else if (next === quote || next === '"' || next === "'") parsed += next;
+        else if (/^[xuUN0-7]$/.test(next)) {
+          return {
+            error: `Escape sequence "\\${next}" is outside this conceptual simulator's scope — use Run in Pyodide to evaluate it in real CPython 3.13.`,
+          };
+        } else {
+          parsed += ch + next;
+        }
         i += 1;
       } else if (ch === quote) {
         return { error: 'Unescaped quote inside string literal.' };
@@ -392,9 +411,29 @@ export function parsePythonLiteral(rawInput: string): { value: PyValue } | { err
   }
 
   if (/^[+-]?(0(?:_?0)*|[1-9](?:_?[0-9])*)$/.test(s)) {
-    const rawNum = Number.parseInt(s.replace(/_/g, ''), 10);
-    const num = Object.is(rawNum, -0) ? 0 : rawNum;
-    return { value: { kind: 'int', value: num, repr: String(num) } };
+    const clean = s.replace(/_/g, '');
+    try {
+      const bigVal = BigInt(clean);
+      const num = Number(bigVal);
+      return {
+        value: {
+          kind: 'int',
+          value: Object.is(num, -0) ? 0 : num,
+          bigVal,
+          repr: bigVal.toString(),
+        },
+      };
+    } catch {
+      return { error: 'Invalid integer literal.' };
+    }
+  }
+
+  // Explicitly reject non-ASCII Unicode digits in the conceptual simulator rather than silently failing
+  if (/[^\x00-\x7F]/.test(s)) {
+    return {
+      error:
+        'Non-ASCII characters outside quotes are not supported in the conceptual simulator — use Run in Pyodide for full Python 3.13 behavior.',
+    };
   }
 
   const noUnder = s.replace(/_/g, '');
@@ -414,14 +453,20 @@ export function parsePythonLiteral(rawInput: string): { value: PyValue } | { err
   };
 }
 
-function parsePythonIntString(text: string): number | null {
+function parsePythonIntString(text: string): { num: number; repr: string } | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
+  // ASCII-only base-10 integer scan; rejects float/symbol strings (non-ASCII Unicode digits rejected explicitly by simulator boundary)
   if (!/^[+-]?\d(?:_?\d)*$/.test(trimmed) || /__|_$/.test(trimmed)) {
     return null;
   }
-  const num = Number.parseInt(trimmed.replace(/_/g, ''), 10);
-  return Object.is(num, -0) ? 0 : num;
+  const clean = trimmed.replace(/_/g, '');
+  const big = BigInt(clean);
+  const num = Number(big);
+  return {
+    num: Object.is(num, -0) ? 0 : num,
+    repr: big.toString(),
+  };
 }
 
 function parsePythonFloatString(text: string): number | null {
@@ -676,25 +721,26 @@ function evaluatePythonOperation(
     }
 
     const hadSpaces = val.value !== val.value.trim();
+    const intRepr = parsedInt.repr;
     return {
       ok: true,
-      resultRepr: String(parsedInt),
+      resultRepr: intRepr,
       resultType: 'int',
       resultTokenType: 'int',
       why: hadSpaces
-        ? `\`int(${val.repr})\` strips surrounding whitespace natively (without needing \`.strip()\`) and returns exact \`int\` \`${parsedInt}\`.`
-        : `\`int(${val.repr})\` parses the base-10 digits and returns \`int\` \`${parsedInt}\`.`,
+        ? `\`int(${val.repr})\` strips surrounding whitespace natively (without needing \`.strip()\`) and returns exact \`int\` \`${intRepr}\`.`
+        : `\`int(${val.repr})\` parses the base-10 digits and returns \`int\` \`${intRepr}\`.`,
       cue: {
         title: hadSpaces ? 'Native Whitespace Trim' : 'Exact Base-10 Parse',
         rule: hadSpaces
-          ? `Outer whitespace trimmed automatically: ${val.repr} -> "${val.value.trim()}" -> ${parsedInt}.`
-          : `All characters are valid base-10 digits -> ${parsedInt}.`,
+          ? `Outer whitespace trimmed automatically: ${val.repr} -> "${val.value.trim()}" -> ${intRepr}.`
+          : `All characters are valid base-10 digits -> ${intRepr}.`,
         trimmedText: hadSpaces ? val.value.trim() : undefined,
       },
       choices: rotateChoices(
         [
-          { id: 'c0', label: `${parsedInt} (int)`, isCorrect: true },
-          { id: 'c1', label: `${formatPyFloat(parsedInt)} (float)`, isCorrect: false },
+          { id: 'c0', label: `${intRepr} (int)`, isCorrect: true },
+          { id: 'c1', label: `${formatPyFloat(parsedInt.num)} (float)`, isCorrect: false },
           { id: 'c2', label: 'ValueError', isCorrect: false },
           { id: 'c3', label: `${val.repr} (str)`, isCorrect: false },
         ],
@@ -1172,7 +1218,12 @@ export function TypeConversionPlayground({ defaultScenarioId }: TypeConversionPl
 
   const accessibleMatrix = useMemo(
     () => (
-      <div className="data-table-wrap">
+      <div
+        className="data-table-wrap"
+        tabIndex={0}
+        role="region"
+        aria-label="Curated Python 3 conversion and comparison matrix"
+      >
         <table className="data-table" aria-label="Curated Python 3 conversion and comparison matrix">
           <thead>
             <tr>

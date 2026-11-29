@@ -327,6 +327,12 @@ interface ProgressContextValue {
     reasoningNote: string;
     correct: boolean;
   }) => void;
+  submitUnderstandingCheck: (params: {
+    checkId: string;
+    objectiveId: string;
+    selectedOptionId: string;
+    correct: boolean;
+  }) => void;
   submitQuizAnswer: (params: {
     quizId: string;
     objectiveId: string;
@@ -391,10 +397,16 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    loadProgressDetailed().then(({ state: loaded, quarantined, storageError }) => {
+    loadProgressDetailed().then(({ state: loaded, quarantined, storageError, isNewSeed }) => {
       if (!active) return;
 
       let reconciled = loaded;
+      if (isNewSeed && latestStateRef.current.assessmentSeed) {
+        reconciled = {
+          ...reconciled,
+          assessmentSeed: latestStateRef.current.assessmentSeed,
+        };
+      }
       const queued = preHydrationUpdatersRef.current;
       preHydrationUpdatersRef.current = [];
 
@@ -406,6 +418,8 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
           ...reconciled,
           updatedAt: new Date().toISOString(),
         };
+        void saveProgress(reconciled).then(handlePersistResult);
+      } else if (isNewSeed) {
         void saveProgress(reconciled).then(handlePersistResult);
       }
 
@@ -723,12 +737,10 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
         const labEntry = getLabById(labId);
         const lesson = getLessonByLabId(labId);
         const isDiagnosticLab = Boolean(labEntry && !lesson);
-        const effectiveMode: EvidenceMode =
-          mode ?? (isDiagnosticLab ? 'diagnostic' : 'practice');
 
         const resolvedMeta = labEntry
           ? getResolvedLabVariant(labEntry.lab, activeVariant)
-          : { contentVersion: '0.1.0', testVersion: '0.1.0' };
+          : { starterCode: '', contentVersion: '0.1.0', testVersion: '0.1.0' };
 
         // H-4: Runtime-only interruptions (stopped/timeout/worker_error) are logged to runtimeEvents ONLY
         if (RUNTIME_ONLY_STATUSES.has(result.status)) {
@@ -754,11 +766,94 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
           };
         }
 
+        // B-1: Integrity violations are logged separately from ordinary educational failures and NEVER award credit
+        if (result.status === 'integrity_flagged') {
+          const integrityDetail =
+            result.integrityViolation ??
+            result.errorMessage ??
+            'Integrity violation flagged during grading.';
+          const runtimeEvent: RuntimeEvent = {
+            id: makeRecordId('rt'),
+            kind: 'integrity_flagged',
+            itemId: labId,
+            timestamp: nowIso,
+            detail: integrityDetail,
+          };
+
+          return {
+            ...prev,
+            labs: {
+              ...prev.labs,
+              [labId]: {
+                ...currentLab,
+                currentCode: code,
+                latestCode: code,
+                lastTestedSnapshot: {
+                  code,
+                  timestamp: nowIso,
+                  passedCount: 0,
+                  totalCount: result.totalCount,
+                  allPassed: false,
+                  status: 'integrity_flagged',
+                  testVersion: resolvedMeta.testVersion,
+                  mode: mode ?? (isDiagnosticLab ? 'diagnostic' : 'practice'),
+                  variantId: activeVariant,
+                },
+                lastPassedCount: 0,
+                lastTotalCount: result.totalCount,
+                lastRunAt: nowIso,
+                attempts: [
+                  ...currentLab.attempts.slice(-19),
+                  {
+                    timestamp: nowIso,
+                    passedCount: 0,
+                    totalCount: result.totalCount,
+                    allPassed: false,
+                    independent: false,
+                    hintsUsed: currentLab.hintsRevealed,
+                    solutionRevealed: currentLab.solutionRevealed,
+                    status: 'integrity_flagged',
+                    variantId: activeVariant,
+                    mode: mode ?? (isDiagnosticLab ? 'diagnostic' : 'practice'),
+                  },
+                ],
+              },
+            },
+            runtimeEvents: [...prev.runtimeEvents, runtimeEvent],
+          };
+        }
+
+        // B-4: Rerunning an already-passed variant or running untouched starter code is practice,
+        // NEVER invalidating previously demonstrated competence.
+        const isAlreadyPassedVariant = Boolean(
+          currentLab.historicalIndependentPass?.variantId === activeVariant ||
+            currentLab.attempts.some(
+              (a) =>
+                a.allPassed &&
+                a.independent &&
+                (a.variantId ?? 'v1') === activeVariant,
+            ),
+        );
+        const isStarterCode =
+          Boolean(resolvedMeta.starterCode) &&
+          code.trim() === resolvedMeta.starterCode.trim();
+
+        const requestedMode: EvidenceMode =
+          mode ?? (isDiagnosticLab ? 'diagnostic' : 'practice');
+        const effectiveMode: EvidenceMode =
+          !isDiagnosticLab &&
+          (isAlreadyPassedVariant || (isStarterCode && !result.allPassed))
+            ? 'practice'
+            : requestedMode;
+
         const assisted =
           exposure.assisted ||
           currentLab.hintsRevealed > 0 ||
           currentLab.solutionRevealed;
-        const independent = result.allPassed && !assisted;
+        const independent =
+          result.allPassed &&
+          result.status === 'ok' &&
+          !assisted;
         const isTransferLab = lesson?.transferChallenge.linkedLabId === labId;
         const evidenceType: CompetencyDimension = isTransferLab
           ? 'transfer'
@@ -900,6 +995,7 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
         );
 
         const nextEvidence = [...prev.evidenceRecords];
+        const nextObjectives = { ...prev.objectives };
         if (!alreadyRevealed && lesson) {
           nextEvidence.push({
             id: makeRecordId('ev'),
@@ -917,6 +1013,17 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
             assistanceEvents: [],
             reasoningText: reasoningNote,
           });
+
+          for (const objId of lesson.predictionChallenge.objectiveIds) {
+            nextObjectives[objId] = recordObjectivePractice(nextObjectives[objId], {
+              objectiveId: objId,
+              passed: correct,
+              mode: 'practice',
+              evidenceType: 'understanding',
+              source: 'deterministic',
+              nowIso,
+            });
+          }
         }
 
         return {
@@ -932,7 +1039,71 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
               timestamp: nowIso,
             },
           },
+          objectives: nextObjectives,
           evidenceRecords: nextEvidence,
+        };
+      });
+    },
+    [commit],
+  );
+
+  const submitUnderstandingCheck = useCallback(
+    ({
+      checkId,
+      objectiveId,
+      selectedOptionId,
+      correct,
+    }: {
+      checkId: string;
+      objectiveId: string;
+      selectedOptionId: string;
+      correct: boolean;
+    }) => {
+      const nowIso = new Date().toISOString();
+      commit((prev) => {
+        if (prev.understandingChecks?.[checkId]) {
+          return prev;
+        }
+        const evidenceRecord: EvidenceRecord = {
+          id: makeRecordId('ev'),
+          objectiveIds: [objectiveId],
+          itemId: checkId,
+          variantId: 'v1',
+          contentVersion: '0.5.0',
+          testVersion: '0.5.0',
+          timestamp: nowIso,
+          mode: 'practice',
+          evidenceType: 'understanding',
+          source: 'deterministic',
+          outcome: correct ? 'pass' : 'fail',
+          assisted: false,
+          assistanceEvents: [],
+        };
+
+        return {
+          ...prev,
+          understandingChecks: {
+            ...(prev.understandingChecks ?? {}),
+            [checkId]: {
+              checkId,
+              objectiveId,
+              selectedOptionId,
+              correct,
+              timestamp: nowIso,
+            },
+          },
+          objectives: {
+            ...prev.objectives,
+            [objectiveId]: recordObjectivePractice(prev.objectives[objectiveId], {
+              objectiveId,
+              passed: correct,
+              mode: 'practice',
+              evidenceType: 'understanding',
+              source: 'deterministic',
+              nowIso,
+            }),
+          },
+          evidenceRecords: [...prev.evidenceRecords, evidenceRecord],
         };
       });
     },
@@ -1227,6 +1398,7 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
       switchLabVariant,
       recordLabGrade,
       submitPrediction,
+      submitUnderstandingCheck,
       submitQuizAnswer,
       submitQuizVariantAnswer,
       completeDiagnostic,
@@ -1256,6 +1428,7 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
       switchLabVariant,
       recordLabGrade,
       submitPrediction,
+      submitUnderstandingCheck,
       submitQuizAnswer,
       submitQuizVariantAnswer,
       completeDiagnostic,

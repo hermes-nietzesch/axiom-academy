@@ -115,10 +115,10 @@ test.describe('AXIOM Sprint 0.1A End-to-End Verification, Probes & Accessibility
       .click();
     await expect(page.getByRole('heading', { name: 'Mission Debrief' })).toBeVisible();
 
-    // B-1: Quiz option select -> Commit Answer -> locked -> switch to unseen variant v2
+    // B-1 / B-3: Shuffled quiz option select by text -> Commit Answer -> locked -> switch to unseen variant v2
     const q1Group = page.getByRole('radiogroup', { name: /Question 1 \(v1\) options/i });
     const q1Radios = q1Group.getByRole('radio');
-    await q1Radios.nth(0).click(); // wrong option A
+    await q1Group.getByRole('radio', { name: /Both return a boolean/i }).click();
     const commitBtn = page.getByRole('button', { name: 'Commit Answer' }).first();
     await commitBtn.click();
 
@@ -133,7 +133,7 @@ test.describe('AXIOM Sprint 0.1A End-to-End Verification, Probes & Accessibility
     await expect(page.getByText(/First attempt \(v1\): Incorrect \(locked\)/i)).toBeVisible();
 
     const q1V2Group = page.getByRole('radiogroup', { name: /Question 1 \(v2\) options/i });
-    await q1V2Group.getByRole('radio').nth(1).click();
+    await q1V2Group.getByRole('radio', { name: /raises a SyntaxError/i }).click();
     await page.getByRole('button', { name: 'Commit Answer' }).first().click();
     await expect(page.getByText('Correct (Committed)').first()).toBeVisible();
 
@@ -210,25 +210,25 @@ test.describe('AXIOM Sprint 0.1A End-to-End Verification, Probes & Accessibility
     await page.keyboard.press('ArrowLeft');
     await expect(separator).toHaveAttribute('aria-valuenow', '52');
 
-    // Starter code fails 1/6 honestly
+    // Starter code fails 1/8 honestly (6 tests + 2 varied trials)
     await page.getByRole('button', { name: /Run Tests/i }).click();
-    await expect(page.getByText('1/6 Passed')).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText('1/8 Passed')).toBeVisible({ timeout: 45_000 });
 
-    // H-2: Solution code passes 6/6 Independent despite earlier Sandbox poisoning
+    // H-2: Solution code passes 8/8 Independent despite earlier Sandbox poisoning
     const solution1 = M01_L01.independentExercise[0].solutionCode;
     await replaceCodeMirrorContent(page, solution1);
     await page.getByRole('button', { name: /Run Tests/i }).click();
-    await expect(page.getByText('6/6 Passed (Independent)')).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText('8/8 Passed (Independent)')).toBeVisible({ timeout: 45_000 });
 
-    // B-4: Edit passed Lab 1 to infinite loop -> Run Tests -> Stop -> mastery preserved, runtimeEvent logged
-    await replaceCodeMirrorContent(page, 'while True:\n    pass\n');
+    // B-4: Edit passed Lab 1 to heavy top-level compute -> Run Tests -> Stop -> implementation & historical pass preserved, runtimeEvent logged
+    await replaceCodeMirrorContent(page, 'big_val = 3 ** 6000000\nprint(big_val)\n');
     await page.getByRole('button', { name: /Run Tests/i }).click();
     const labStopBtn = page.getByRole('button', { name: /^Stop$/i });
     await expect(labStopBtn).toBeEnabled();
     await labStopBtn.click();
     await expect(page.getByText(/Execution ended with/i)).toBeVisible({ timeout: 15_000 });
 
-    // Verify localStorage v2 runtimeEvents & preserved mastery before navigating
+    // Verify localStorage v2 runtimeEvents & preserved implementation evidence (B-2 / B-4) before navigating
     const storedAfterB4 = await page.evaluate(() => {
       const raw = localStorage.getItem('axiom_progress_v2');
       return raw ? JSON.parse(raw) : null;
@@ -239,8 +239,9 @@ test.describe('AXIOM Sprint 0.1A End-to-End Verification, Probes & Accessibility
         (e: { kind: string; itemId: string }) => e.kind === 'stopped' && e.itemId === 'M01-L01-lab1',
       ),
     ).toBe(true);
-    expect(storedAfterB4.objectives['M01.L01.OBJ2']?.status).toBe('demonstrated');
-    expect(storedAfterB4.objectives['M01.L01.OBJ2']?.historicalAttainment).toBe(true);
+    expect(storedAfterB4.objectives['M01.L01.OBJ2']?.dimensions?.implementation).toBe(true);
+    expect(storedAfterB4.objectives['M01.L01.OBJ2']?.status).toBe('learning');
+    expect(storedAfterB4.labs['M01-L01-lab1']?.historicalIndependentPass).not.toBeNull();
 
     // Verify Exam Brief separates historicalIndependentPass from untested edits (B-4)
     await page.goto('/exam/M01');
@@ -252,7 +253,7 @@ test.describe('AXIOM Sprint 0.1A End-to-End Verification, Probes & Accessibility
     );
     await expect(briefPreview).toContainText('historicalIndependentPass Code');
     await expect(briefPreview).toContainText('currentCode (untested edits — NOT verified against tests)');
-    await expect(briefPreview).toContainText('while True:');
+    await expect(briefPreview).toContainText('big_val = 3 ** 6000000');
 
     // 6. B-5: Practice mode assistance tracking & Fresh Variant restoration on Lab 2
     await page.goto('/lab/M01-L01-lab2');
@@ -263,7 +264,7 @@ test.describe('AXIOM Sprint 0.1A End-to-End Verification, Probes & Accessibility
 
     // Run failing tests in Practice mode -> triggers hint_on_fail
     await page.getByRole('button', { name: /Run Tests/i }).click();
-    await expect(page.getByText(/\/5 Passed/)).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByText(/\/7 Passed/)).toBeVisible({ timeout: 45_000 });
 
     // Reveal hint & open Common Pitfalls
     await page.getByRole('button', { name: /Reveal Hint \(0\/3\)/i }).click();
@@ -293,7 +294,18 @@ test.describe('AXIOM Sprint 0.1A End-to-End Verification, Probes & Accessibility
     await page.reload();
     await page.goto('/');
     await expect(page.getByTestId('telemetry-labs')).toContainText('1 / 3');
-    await expect(page.getByTestId('telemetry-objectives')).toContainText('4 / 5');
+    // Single Lab 1 + PRED1 does NOT falsely award demonstrated status to OBJ1..5 (B-2)
+    await expect(page.getByTestId('telemetry-objectives')).toContainText('0 / 5');
+
+    // Complete Question 4 (OBJ4, which already holds understanding from PRED1) so 1 objective becomes demonstrated and enters spaced review
+    await page.goto('/learn/M01/M01-L01');
+    await page.locator('nav[aria-label="Chapter progress"] button', { hasText: '5.' }).click();
+    const q4Group = page.getByRole('radiogroup', { name: /Question 4 \(v1\) options/i });
+    await q4Group.locator('[data-option-id="a"]').click();
+    await q4Group.locator('xpath=ancestor::article[1]').getByRole('button', { name: 'Commit Answer' }).click();
+    await expect(
+      q4Group.locator('xpath=ancestor::article[1]').getByText('Correct (Committed)'),
+    ).toBeVisible();
 
     await page.goto('/review');
     await expect(page.getByText(/Rule-Based Initial Heuristic & Evidence Boundary/i)).toBeVisible();

@@ -358,7 +358,12 @@ export function ExecutionTraceStepper({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-            <div className="data-table-wrap">
+            <div
+              className="data-table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-label="Variables at current execution step"
+            >
               <table className="data-table" aria-label="Variables at current execution step">
                 <thead>
                   <tr>

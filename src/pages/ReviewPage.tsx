@@ -216,7 +216,11 @@ export function ReviewPage() {
                   </p>
 
                   {entry.item.codeSnippet && (
-                    <pre style={{ marginBottom: 'var(--space-3)' }}>
+                    <pre
+                      tabIndex={0}
+                      aria-label={`Code snippet for ${entry.item.objectiveId} review item`}
+                      style={{ marginBottom: 'var(--space-3)' }}
+                    >
                       <code>{entry.item.codeSnippet}</code>
                     </pre>
                   )}
