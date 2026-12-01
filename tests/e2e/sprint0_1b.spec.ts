@@ -195,7 +195,9 @@ test.describe('AXIOM Sprint 0.1B — Instruments, Focus/Workbench, Benchmarks & 
 
     // 4. Navigate to Chapter 3 (Type Laboratory) for Interactive Instrument B: TypeConversionPlayground
     await stepperNav.getByRole('button', { name: /3\.\s*Type Laboratory/i }).click();
-    await expect(page.getByRole('heading', { name: 'The Type Laboratory', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'The Type Laboratory', exact: true, level: 2 }),
+    ).toBeVisible();
     const instB = page.getByTestId('type-conversion-playground');
     await instB.scrollIntoViewIfNeeded();
 

@@ -97,6 +97,22 @@ export const LabInputTrialSchema = z.object({
   hintOnFail: z.string().min(1),
 });
 
+export const LabTrialGeneratorSchema = z.object({
+  kind: z.enum(['score_normalization', 'parcel_weight']),
+  trialCount: z.number().int().min(2).max(6).default(2),
+  params: z.object({
+    baseMin: z.number(),
+    baseMax: z.number(),
+    step: z.number().positive().default(0.25),
+    deltaMin: z.number(),
+    deltaMax: z.number(),
+    deltaStep: z.number().positive().default(0.25),
+    padSpaces: z.boolean().default(true),
+    firstTrialMode: z.enum(['exact', 'under']).optional(),
+    excludeBaseValues: z.array(z.number()).optional(),
+  }),
+});
+
 export const LabVariantSchema = z.object({
   variantId: z.string().min(1),
   title: z.string().min(1),
@@ -110,6 +126,7 @@ export const LabVariantSchema = z.object({
   tests: z.array(LabTestCaseSchema).min(1),
   constraints: LabConstraintsSchema.optional(),
   inputTrials: z.array(LabInputTrialSchema).optional(),
+  trialGenerator: LabTrialGeneratorSchema.optional(),
   contentVersion: z.string().min(1).optional(),
   testVersion: z.string().min(1).optional(),
 });
@@ -142,6 +159,7 @@ export const LabDefinitionSchema = z.object({
   tests: z.array(LabTestCaseSchema).min(1),
   constraints: LabConstraintsSchema.optional(),
   inputTrials: z.array(LabInputTrialSchema).optional(),
+  trialGenerator: LabTrialGeneratorSchema.optional(),
   contentVersion: z.string().min(1).optional(),
   testVersion: z.string().min(1).optional(),
   optionalStretch: z.boolean().optional(),
@@ -186,6 +204,25 @@ export const VisualBlockSchema = z.object({
   defaultScenarioId: z.string().min(1),
 });
 
+export const PredictionChallengeVariantSchema = z.object({
+  variantId: z.string().min(1),
+  title: z.string().min(1).optional(),
+  prompt: z.string().min(1),
+  code: z.string().min(1),
+  options: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        label: z.string().min(1),
+        outputText: z.string().min(1),
+      }),
+    )
+    .min(3),
+  correctOptionId: z.string().min(1),
+  actualOutput: z.string().min(1),
+  explanation: z.string().min(1),
+});
+
 export const PredictionChallengeSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
@@ -204,6 +241,7 @@ export const PredictionChallengeSchema = z.object({
   correctOptionId: z.string().min(1),
   actualOutput: z.string().min(1),
   explanation: z.string().min(1),
+  variants: z.array(PredictionChallengeVariantSchema).optional(),
 });
 
 export const WorkedExampleSchema = z.object({
@@ -287,6 +325,22 @@ export const TransferChallengeSchema = z.object({
   successCriteria: z.array(z.string().min(1)).min(1),
 });
 
+export const MechanismCheckVariantSchema = z.object({
+  variantId: z.string().min(1),
+  codeSnippet: z.string().optional(),
+  prompt: z.string().min(1),
+  options: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        text: z.string().min(1),
+      }),
+    )
+    .min(3),
+  correctOptionId: z.string().min(1),
+  explanation: z.string().min(1),
+});
+
 export const MechanismCheckItemSchema = z.object({
   id: z.string().min(1),
   prompt: z.string().min(1),
@@ -300,6 +354,7 @@ export const MechanismCheckItemSchema = z.object({
     .min(3),
   correctOptionId: z.string().min(1),
   explanation: z.string().min(1),
+  variants: z.array(MechanismCheckVariantSchema).optional(),
 });
 
 export const UnderstandingCheckSchema = z.object({
@@ -544,8 +599,11 @@ export type LabVariant = z.infer<typeof LabVariantSchema>;
 export type LabTestCase = z.infer<typeof LabTestCaseSchema>;
 export type LabConstraints = z.infer<typeof LabConstraintsSchema>;
 export type LabInputTrial = z.infer<typeof LabInputTrialSchema>;
+export type LabTrialGenerator = z.infer<typeof LabTrialGeneratorSchema>;
 export type LabExpectedVar = z.infer<typeof LabExpectedVarSchema>;
+export type PredictionChallengeVariant = z.infer<typeof PredictionChallengeVariantSchema>;
 export type MechanismCheckItem = z.infer<typeof MechanismCheckItemSchema>;
+export type MechanismCheckVariant = z.infer<typeof MechanismCheckVariantSchema>;
 export type RecallItem = z.infer<typeof RecallItemSchema>;
 export type DiagnosticPack = z.infer<typeof DiagnosticPackSchema>;
 export type MisconceptionCheck = z.infer<typeof MisconceptionCheckSchema>;

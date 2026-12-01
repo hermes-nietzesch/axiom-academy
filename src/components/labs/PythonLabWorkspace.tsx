@@ -230,6 +230,8 @@ export function PythonLabWorkspace({
         tests: resolvedLab.tests,
         constraints: resolvedLab.constraints,
         inputTrials: resolvedLab.inputTrials,
+        trialGenerator: resolvedLab.trialGenerator,
+        revealTrialDetails: false,
         timeoutMs: lab.resourceLimits.timeoutMs,
         maxOutputChars: lab.resourceLimits.maxOutputChars,
       });
@@ -341,8 +343,9 @@ export function PythonLabWorkspace({
     gradeResult?.status === 'worker_error';
 
   const progressPercent = downloadProgress?.percent ?? null;
-  const expectedCheckCount =
-    resolvedLab.tests.length + (resolvedLab.inputTrials?.length ?? 0);
+  const expectedTrialCount =
+    resolvedLab.trialGenerator?.trialCount ?? resolvedLab.inputTrials?.length ?? 0;
+  const expectedCheckCount = resolvedLab.tests.length + expectedTrialCount;
 
   const editorPane = (
     <div style={{ minWidth: 0 }}>

@@ -39,6 +39,10 @@ export function resetStorageCacheForTesting(): void {
   writeQueue = Promise.resolve({ ok: true, error: null });
 }
 
+export async function flushPendingSavesForTesting(): Promise<void> {
+  await writeQueue.catch(() => ({ ok: true, error: null }));
+}
+
 async function getDb(): Promise<IDBPDatabase | null> {
   if (typeof indexedDB === 'undefined') return null;
   if (!cachedDbPromise) {
@@ -348,18 +352,25 @@ export function saveProgress(state: AxiomProgressState): Promise<SaveProgressRes
   return run;
 }
 
-export async function clearAllStoredProgress(): Promise<void> {
-  safeLocalStorageRemove(LOCAL_STORAGE_KEY);
-  safeLocalStorageRemove(LEGACY_LOCAL_STORAGE_KEY);
-  clearQuarantinedProgress();
-  const db = await getDb();
-  if (db) {
-    try {
-      await db.delete(IDB_STORE, IDB_KEY);
-    } catch {
-      /* ignore */
-    }
-  }
+export function clearAllStoredProgress(): Promise<void> {
+  const run = writeQueue
+    .catch(() => ({ ok: true, error: null }))
+    .then(async (): Promise<SaveProgressResult> => {
+      safeLocalStorageRemove(LOCAL_STORAGE_KEY);
+      safeLocalStorageRemove(LEGACY_LOCAL_STORAGE_KEY);
+      clearQuarantinedProgress();
+      const db = await getDb();
+      if (db) {
+        try {
+          await db.delete(IDB_STORE, IDB_KEY);
+        } catch {
+          /* ignore */
+        }
+      }
+      return { ok: true, error: null };
+    });
+  writeQueue = run;
+  return run.then(() => undefined);
 }
 
 export function exportProgressJson(state: AxiomProgressState): string {

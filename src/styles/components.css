@@ -236,7 +236,10 @@
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
   color: var(--text-secondary);
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
 }
 
 .badge-accent {

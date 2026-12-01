@@ -108,6 +108,7 @@ export interface LabAttemptRecord {
   status: string;
   variantId?: string;
   mode?: EvidenceMode;
+  trialSeed?: string;
 }
 
 export interface LabTestSnapshot {
@@ -160,8 +161,19 @@ export interface LabProgress {
   attempts: LabAttemptRecord[];
 }
 
+export interface PredictionVariantAttempt {
+  selectedOptionId: string;
+  reasoningNote: string;
+  correct: boolean;
+  timestamp: string;
+  variantId: string;
+}
+
 export interface PredictionAttempt {
   challengeId: string;
+  firstAttempt?: PredictionVariantAttempt;
+  variants?: Record<string, PredictionVariantAttempt>;
+  activeVariantId?: string;
   selectedOptionId: string;
   reasoningNote: string;
   correct: boolean;
@@ -232,9 +244,21 @@ export interface AxiomProgressStateV1 {
   notes: Record<string, string>;
 }
 
+export interface UnderstandingVariantAttempt {
+  selectedOptionId: string;
+  correct: boolean;
+  timestamp: string;
+  variantId: string;
+  assisted?: boolean;
+}
+
 export interface UnderstandingCheckAttempt {
   checkId: string;
   objectiveId: string;
+  firstAttempt?: UnderstandingVariantAttempt;
+  variants?: Record<string, UnderstandingVariantAttempt>;
+  activeVariantId?: string;
+  rubricExposedBeforeV1?: boolean;
   selectedOptionId: string;
   correct: boolean;
   timestamp: string;

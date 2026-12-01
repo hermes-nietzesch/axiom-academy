@@ -6,7 +6,9 @@ import type {
   LabProgress,
   LabVariantExposure,
   ObjectiveProgress,
+  PredictionAttempt,
   QuizAttempt,
+  UnderstandingCheckAttempt,
 } from './types';
 
 export const CompetencyDimensionSchema = z.enum([
@@ -104,6 +106,7 @@ export const LabAttemptRecordSchema = z.object({
   status: z.string().min(1),
   variantId: z.string().min(1).optional(),
   mode: EvidenceModeSchema.optional(),
+  trialSeed: z.string().min(1).optional(),
 });
 
 export const LabTestSnapshotSchema = z.object({
@@ -151,8 +154,19 @@ export const LabProgressSchema = z.object({
   attempts: z.array(LabAttemptRecordSchema),
 });
 
+export const PredictionVariantAttemptSchema = z.object({
+  selectedOptionId: z.string(),
+  reasoningNote: z.string(),
+  correct: z.boolean(),
+  timestamp: z.string().min(1),
+  variantId: z.string().min(1),
+});
+
 export const PredictionAttemptSchema = z.object({
   challengeId: z.string().min(1),
+  firstAttempt: PredictionVariantAttemptSchema.optional(),
+  variants: z.record(z.string(), PredictionVariantAttemptSchema).optional(),
+  activeVariantId: z.string().min(1).optional(),
   selectedOptionId: z.string(),
   reasoningNote: z.string(),
   correct: z.boolean(),
@@ -214,10 +228,22 @@ export const AxiomProgressStateV1Schema = z.object({
   notes: z.record(z.string(), z.string()),
 });
 
+export const UnderstandingVariantAttemptSchema = z.object({
+  selectedOptionId: z.string(),
+  correct: z.boolean(),
+  timestamp: z.string().min(1),
+  variantId: z.string().min(1),
+  assisted: z.boolean().optional(),
+});
+
 export const UnderstandingCheckAttemptSchema = z.object({
   checkId: z.string().min(1),
   objectiveId: z.string().min(1),
-  selectedOptionId: z.string().min(1),
+  firstAttempt: UnderstandingVariantAttemptSchema.optional(),
+  variants: z.record(z.string(), UnderstandingVariantAttemptSchema).optional(),
+  activeVariantId: z.string().min(1).optional(),
+  rubricExposedBeforeV1: z.boolean().optional(),
+  selectedOptionId: z.string(),
   correct: z.boolean(),
   timestamp: z.string().min(1),
 });
@@ -336,6 +362,67 @@ function normalizeQuizAttempt(quiz: z.infer<typeof QuizAttemptSchema>): QuizAtte
   };
 }
 
+function normalizePredictionAttempt(
+  pred: z.infer<typeof PredictionAttemptSchema>,
+): PredictionAttempt {
+  if (!pred.revealed) {
+    return pred;
+  }
+  const activeVariantId = pred.activeVariantId ?? pred.firstAttempt?.variantId ?? 'v1';
+  const firstAttempt = pred.firstAttempt ?? {
+    selectedOptionId: pred.selectedOptionId,
+    reasoningNote: pred.reasoningNote,
+    correct: pred.correct,
+    timestamp: pred.timestamp,
+    variantId: 'v1',
+  };
+  const variants = pred.variants
+    ? { ...pred.variants }
+    : { [firstAttempt.variantId]: firstAttempt };
+
+  return {
+    challengeId: pred.challengeId,
+    firstAttempt,
+    variants,
+    activeVariantId,
+    selectedOptionId: firstAttempt.selectedOptionId,
+    reasoningNote: firstAttempt.reasoningNote,
+    correct: firstAttempt.correct,
+    revealed: pred.revealed,
+    timestamp: firstAttempt.timestamp,
+  };
+}
+
+function normalizeUnderstandingAttempt(
+  check: z.infer<typeof UnderstandingCheckAttemptSchema>,
+): UnderstandingCheckAttempt {
+  if (!check.selectedOptionId) {
+    return check;
+  }
+  const activeVariantId = check.activeVariantId ?? check.firstAttempt?.variantId ?? 'v1';
+  const firstAttempt = check.firstAttempt ?? {
+    selectedOptionId: check.selectedOptionId,
+    correct: check.correct,
+    timestamp: check.timestamp,
+    variantId: 'v1',
+  };
+  const variants = check.variants
+    ? { ...check.variants }
+    : { [firstAttempt.variantId]: firstAttempt };
+
+  return {
+    checkId: check.checkId,
+    objectiveId: check.objectiveId,
+    firstAttempt,
+    variants,
+    activeVariantId,
+    rubricExposedBeforeV1: check.rubricExposedBeforeV1,
+    selectedOptionId: firstAttempt.selectedOptionId,
+    correct: firstAttempt.correct,
+    timestamp: firstAttempt.timestamp,
+  };
+}
+
 function normalizeV2State(parsed: z.infer<typeof AxiomProgressStateSchema>): AxiomProgressState {
   const labs: Record<string, LabProgress> = {};
   for (const [id, lab] of Object.entries(parsed.labs)) {
@@ -345,10 +432,19 @@ function normalizeV2State(parsed: z.infer<typeof AxiomProgressStateSchema>): Axi
   for (const [id, quiz] of Object.entries(parsed.quizzes)) {
     quizzes[id] = normalizeQuizAttempt(quiz);
   }
+  const predictions: Record<string, PredictionAttempt> = {};
+  for (const [id, pred] of Object.entries(parsed.predictions)) {
+    predictions[id] = normalizePredictionAttempt(pred);
+  }
+  const understandingChecks: Record<string, UnderstandingCheckAttempt> = {};
+  for (const [id, uc] of Object.entries(parsed.understandingChecks ?? {})) {
+    understandingChecks[id] = normalizeUnderstandingAttempt(uc);
+  }
   return {
     ...parsed,
     assessmentSeed: parsed.assessmentSeed ?? createAssessmentSeed(),
-    understandingChecks: parsed.understandingChecks ?? {},
+    predictions,
+    understandingChecks,
     labs,
     quizzes,
   };
@@ -454,6 +550,11 @@ export function migrateV1ToV2(raw: unknown): AxiomProgressState {
     };
   }
 
+  const predictions: Record<string, PredictionAttempt> = {};
+  for (const [predId, p] of Object.entries(v1.predictions)) {
+    predictions[predId] = normalizePredictionAttempt(p);
+  }
+
   return {
     schemaVersion: 2,
     updatedAt: v1.updatedAt,
@@ -462,7 +563,7 @@ export function migrateV1ToV2(raw: unknown): AxiomProgressState {
     diagnostic: v1.diagnostic,
     objectives,
     labs,
-    predictions: v1.predictions,
+    predictions,
     quizzes,
     understandingChecks: {},
     // Never fabricate evidenceRecords during v1 -> v2 migration

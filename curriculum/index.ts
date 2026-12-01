@@ -9,10 +9,13 @@ import type {
   LabVariant,
   LessonChapter,
   LessonPack,
+  MechanismCheckItem,
+  MechanismCheckVariant,
   MisconceptionCheck,
   MisconceptionCheckVariant,
   ModuleCatalogEntry,
   ObjectiveSchema,
+  PredictionChallengeVariant,
   RecallItem,
   UnderstandingCheck,
 } from './schemas/lesson.schema';
@@ -157,6 +160,7 @@ export function getResolvedLabVariant(
   tests: LabDefinition['tests'];
   constraints?: LabDefinition['constraints'];
   inputTrials?: LabDefinition['inputTrials'];
+  trialGenerator?: LabDefinition['trialGenerator'];
   contentVersion: string;
   testVersion: string;
 } {
@@ -176,6 +180,7 @@ export function getResolvedLabVariant(
         tests: found.tests,
         constraints: found.constraints ?? lab.constraints,
         inputTrials: found.inputTrials ?? lab.inputTrials,
+        trialGenerator: found.trialGenerator ?? lab.trialGenerator,
         contentVersion: found.contentVersion ?? lab.contentVersion ?? '0.1.0',
         testVersion: found.testVersion ?? lab.testVersion ?? '0.1.0',
       };
@@ -194,6 +199,7 @@ export function getResolvedLabVariant(
     tests: lab.tests,
     constraints: lab.constraints,
     inputTrials: lab.inputTrials,
+    trialGenerator: lab.trialGenerator,
     contentVersion: lab.contentVersion ?? '0.1.0',
     testVersion: lab.testVersion ?? '0.1.0',
   };
@@ -235,6 +241,85 @@ export function getResolvedQuizVariant(
     correctOptionId: check.correctOptionId,
     explanation: check.explanation,
     contentVersion: check.contentVersion ?? '0.1.0',
+  };
+}
+
+export function getResolvedPredictionVariant(
+  challenge: LessonPack['predictionChallenge'],
+  variantId = 'v1',
+): {
+  variantId: string;
+  title: string;
+  prompt: string;
+  code: string;
+  options: LessonPack['predictionChallenge']['options'];
+  correctOptionId: string;
+  actualOutput: string;
+  explanation: string;
+} {
+  if (variantId !== 'v1' && challenge.variants) {
+    const found: PredictionChallengeVariant | undefined = challenge.variants.find(
+      (v) => v.variantId === variantId,
+    );
+    if (found) {
+      return {
+        variantId: found.variantId,
+        title: found.title ?? challenge.title,
+        prompt: found.prompt,
+        code: found.code,
+        options: found.options,
+        correctOptionId: found.correctOptionId,
+        actualOutput: found.actualOutput,
+        explanation: found.explanation,
+      };
+    }
+  }
+  return {
+    variantId: 'v1',
+    title: challenge.title,
+    prompt: challenge.prompt,
+    code: challenge.code,
+    options: challenge.options,
+    correctOptionId: challenge.correctOptionId,
+    actualOutput: challenge.actualOutput,
+    explanation: challenge.explanation,
+  };
+}
+
+export function getResolvedMechanismVariant(
+  item: MechanismCheckItem,
+  baseCodeSnippet: string | undefined,
+  variantId = 'v1',
+): {
+  variantId: string;
+  codeSnippet?: string;
+  prompt: string;
+  options: MechanismCheckItem['options'];
+  correctOptionId: string;
+  explanation: string;
+} {
+  if (variantId !== 'v1' && item.variants) {
+    const found: MechanismCheckVariant | undefined = item.variants.find(
+      (v) => v.variantId === variantId,
+    );
+    if (found) {
+      return {
+        variantId: found.variantId,
+        codeSnippet: found.codeSnippet ?? baseCodeSnippet,
+        prompt: found.prompt,
+        options: found.options,
+        correctOptionId: found.correctOptionId,
+        explanation: found.explanation,
+      };
+    }
+  }
+  return {
+    variantId: 'v1',
+    codeSnippet: baseCodeSnippet,
+    prompt: item.prompt,
+    options: item.options,
+    correctOptionId: item.correctOptionId,
+    explanation: item.explanation,
   };
 }
 

@@ -326,12 +326,16 @@ interface ProgressContextValue {
     selectedOptionId: string;
     reasoningNote: string;
     correct: boolean;
+    variantId?: string;
   }) => void;
+  recordUnderstandingRubricExposure: (checkId: string, objectiveId?: string) => void;
   submitUnderstandingCheck: (params: {
     checkId: string;
     objectiveId: string;
     selectedOptionId: string;
     correct: boolean;
+    variantId?: string;
+    assisted?: boolean;
   }) => void;
   submitQuizAnswer: (params: {
     quizId: string;
@@ -917,6 +921,7 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
               status: result.status,
               variantId: activeVariant,
               mode: effectiveMode,
+              ...(result.trialSeed ? { trialSeed: result.trialSeed } : {}),
             },
           ],
         };
@@ -981,27 +986,37 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
       selectedOptionId,
       reasoningNote,
       correct,
+      variantId = 'v1',
     }: {
       challengeId: string;
       selectedOptionId: string;
       reasoningNote: string;
       correct: boolean;
+      variantId?: string;
     }) => {
       const nowIso = new Date().toISOString();
       commit((prev) => {
-        const alreadyRevealed = Boolean(prev.predictions[challengeId]?.revealed);
+        const existing = prev.predictions[challengeId];
+        const alreadyAttemptedVariant = Boolean(
+          existing?.variants?.[variantId] ||
+            (variantId === 'v1' && existing?.revealed),
+        );
+        if (alreadyAttemptedVariant) {
+          return prev;
+        }
+
         const lesson = PUBLISHED_LESSONS.find(
           (l) => l.predictionChallenge.id === challengeId,
         );
 
         const nextEvidence = [...prev.evidenceRecords];
         const nextObjectives = { ...prev.objectives };
-        if (!alreadyRevealed && lesson) {
+        if (lesson) {
           nextEvidence.push({
             id: makeRecordId('ev'),
             objectiveIds: [...lesson.predictionChallenge.objectiveIds],
             itemId: challengeId,
-            variantId: 'v1',
+            variantId,
             contentVersion: lesson.version,
             testVersion: lesson.version,
             timestamp: nowIso,
@@ -1026,21 +1041,87 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
+        const snapshot = {
+          selectedOptionId,
+          reasoningNote,
+          correct,
+          timestamp: nowIso,
+          variantId,
+        };
+        const firstAttempt = existing?.firstAttempt ?? snapshot;
+
         return {
           ...prev,
           predictions: {
             ...prev.predictions,
             [challengeId]: {
               challengeId,
-              selectedOptionId,
-              reasoningNote,
-              correct,
+              firstAttempt,
+              variants: {
+                ...(existing?.variants ?? (existing?.revealed ? { [firstAttempt.variantId]: firstAttempt } : {})),
+                [variantId]: snapshot,
+              },
+              activeVariantId: variantId,
+              selectedOptionId: firstAttempt.selectedOptionId,
+              reasoningNote: firstAttempt.reasoningNote,
+              correct: firstAttempt.correct,
               revealed: true,
-              timestamp: nowIso,
+              timestamp: firstAttempt.timestamp,
             },
           },
           objectives: nextObjectives,
           evidenceRecords: nextEvidence,
+        };
+      });
+    },
+    [commit],
+  );
+
+  const recordUnderstandingRubricExposure = useCallback(
+    (checkId: string, objectiveId?: string) => {
+      const nowIso = new Date().toISOString();
+      commit((prev) => {
+        const existing = prev.understandingChecks?.[checkId];
+        const v1Committed = Boolean(
+          existing?.variants?.v1 ||
+            (!existing?.firstAttempt && existing?.selectedOptionId),
+        );
+        if (v1Committed || existing?.rubricExposedBeforeV1) {
+          return prev;
+        }
+        let resolvedObjectiveId = existing?.objectiveId || objectiveId || '';
+        if (!resolvedObjectiveId) {
+          for (const l of PUBLISHED_LESSONS) {
+            const uc = l.understandingChecks?.find((u) => u.mechanismCheck?.id === checkId);
+            if (uc) {
+              resolvedObjectiveId = uc.objectiveId;
+              break;
+            }
+            const blk = l.blocks?.find(
+              (b) => b.type === 'retrieval_prompt' && b.mechanismCheck?.id === checkId,
+            );
+            if (blk && blk.type === 'retrieval_prompt') {
+              resolvedObjectiveId = blk.objectiveId;
+              break;
+            }
+          }
+        }
+        return {
+          ...prev,
+          understandingChecks: {
+            ...(prev.understandingChecks ?? {}),
+            [checkId]: {
+              checkId,
+              objectiveId: resolvedObjectiveId || 'unknown',
+              firstAttempt: existing?.firstAttempt,
+              variants: existing?.variants,
+              activeVariantId: existing?.activeVariantId ?? 'v1',
+              rubricExposedBeforeV1: true,
+              selectedOptionId: existing?.selectedOptionId ?? '',
+              correct: existing?.correct ?? false,
+              timestamp: existing?.timestamp ?? nowIso,
+            },
+          },
         };
       });
     },
@@ -1053,32 +1134,63 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
       objectiveId,
       selectedOptionId,
       correct,
+      variantId = 'v1',
+      assisted = false,
     }: {
       checkId: string;
       objectiveId: string;
       selectedOptionId: string;
       correct: boolean;
+      variantId?: string;
+      assisted?: boolean;
     }) => {
       const nowIso = new Date().toISOString();
       commit((prev) => {
-        if (prev.understandingChecks?.[checkId]) {
+        const existing = prev.understandingChecks?.[checkId];
+        const alreadyAttemptedVariant = Boolean(
+          existing?.variants?.[variantId] ||
+            (variantId === 'v1' && !existing?.firstAttempt && existing?.selectedOptionId),
+        );
+        if (alreadyAttemptedVariant) {
           return prev;
         }
+
+        const isAssisted = Boolean(
+          assisted || (variantId === 'v1' && existing?.rubricExposedBeforeV1),
+        );
+
         const evidenceRecord: EvidenceRecord = {
           id: makeRecordId('ev'),
           objectiveIds: [objectiveId],
           itemId: checkId,
-          variantId: 'v1',
-          contentVersion: '0.5.0',
-          testVersion: '0.5.0',
+          variantId,
+          contentVersion: '0.5.1',
+          testVersion: '0.5.1',
           timestamp: nowIso,
           mode: 'practice',
           evidenceType: 'understanding',
           source: 'deterministic',
           outcome: correct ? 'pass' : 'fail',
-          assisted: false,
-          assistanceEvents: [],
+          assisted: isAssisted,
+          assistanceEvents: isAssisted ? ['solution_reveal'] : [],
         };
+
+        const snapshot = {
+          selectedOptionId,
+          correct,
+          timestamp: nowIso,
+          variantId,
+          ...(isAssisted ? { assisted: true } : {}),
+        };
+        const hasRealFirst = Boolean(existing?.firstAttempt || existing?.selectedOptionId);
+        const firstAttempt = hasRealFirst
+          ? existing?.firstAttempt ?? {
+              selectedOptionId: existing!.selectedOptionId,
+              correct: existing!.correct,
+              timestamp: existing!.timestamp,
+              variantId: 'v1',
+            }
+          : snapshot;
 
         return {
           ...prev,
@@ -1087,9 +1199,16 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
             [checkId]: {
               checkId,
               objectiveId,
-              selectedOptionId,
-              correct,
-              timestamp: nowIso,
+              firstAttempt,
+              variants: {
+                ...(existing?.variants ?? (hasRealFirst ? { [firstAttempt.variantId]: firstAttempt } : {})),
+                [variantId]: snapshot,
+              },
+              activeVariantId: variantId,
+              rubricExposedBeforeV1: existing?.rubricExposedBeforeV1,
+              selectedOptionId: firstAttempt.selectedOptionId,
+              correct: firstAttempt.correct,
+              timestamp: firstAttempt.timestamp,
             },
           },
           objectives: {
@@ -1097,6 +1216,7 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
             [objectiveId]: recordObjectivePractice(prev.objectives[objectiveId], {
               objectiveId,
               passed: correct,
+              assisted: isAssisted,
               mode: 'practice',
               evidenceType: 'understanding',
               source: 'deterministic',
@@ -1398,6 +1518,7 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
       switchLabVariant,
       recordLabGrade,
       submitPrediction,
+      recordUnderstandingRubricExposure,
       submitUnderstandingCheck,
       submitQuizAnswer,
       submitQuizVariantAnswer,
@@ -1428,6 +1549,7 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
       switchLabVariant,
       recordLabGrade,
       submitPrediction,
+      recordUnderstandingRubricExposure,
       submitUnderstandingCheck,
       submitQuizAnswer,
       submitQuizVariantAnswer,

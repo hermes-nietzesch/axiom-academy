@@ -2,6 +2,7 @@ import type {
   LabConstraints,
   LabInputTrial,
   LabTestCase,
+  LabTrialGenerator,
 } from '@curriculum/schemas/lesson.schema';
 
 export type PythonRuntimeState = 'idle' | 'loading' | 'ready' | 'running' | 'error';
@@ -66,6 +67,7 @@ export interface PythonGradeResult extends PythonExecutionResult {
   totalCount: number;
   cases: GradeTestResult[];
   gradingChannel?: 'snapshot_trusted_js' | 'isolated_test_call';
+  trialSeed?: string;
 }
 
 export interface PythonRuntimeTimings {
@@ -120,4 +122,7 @@ export interface GradePythonOptions extends RunPythonOptions {
   tests: LabTestCase[];
   constraints?: LabConstraints;
   inputTrials?: LabInputTrial[];
+  trialGenerator?: LabTrialGenerator;
+  trialSeed?: string;
+  revealTrialDetails?: boolean;
 }

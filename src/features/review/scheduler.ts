@@ -155,9 +155,13 @@ export function deriveObjectiveCompetency(
       }
 
       if (record.evidenceType === 'recognition') {
-        dimensions.recognition = true;
+        if (!record.assisted) {
+          dimensions.recognition = true;
+        }
       } else if (record.evidenceType === 'understanding') {
-        dimensions.understanding = true;
+        if (!record.assisted) {
+          dimensions.understanding = true;
+        }
       } else if (record.evidenceType === 'implementation') {
         if (!record.assisted) {
           dimensions.implementation = true;
@@ -308,7 +312,9 @@ export function recordObjectivePractice(
 
   if (params.passed && !isSelfReported) {
     if (evidenceType === 'recognition' || evidenceType === 'understanding') {
-      updatedDims[evidenceType] = true;
+      if (!isAssisted) {
+        updatedDims[evidenceType] = true;
+      }
     } else if (evidenceType === 'implementation') {
       if (!isAssisted) {
         updatedDims.implementation = true;
@@ -340,10 +346,11 @@ export function recordObjectivePractice(
       0,
       Math.min(base.reviewStepIndex, REVIEW_INTERVALS_DAYS.length - 1),
     );
-    const hasActiveSchedule = base.nextReviewAt !== null;
-    const nextStep = hasActiveSchedule ? existingStep : 0;
+    const hasVerifiedActiveSchedule =
+      base.nextReviewAt !== null && !base.legacyUnverified;
+    const nextStep = hasVerifiedActiveSchedule ? existingStep : 0;
     const nextReviewAt = coreMet
-      ? hasActiveSchedule
+      ? hasVerifiedActiveSchedule
         ? base.nextReviewAt
         : addDaysIso(nowIso, REVIEW_INTERVALS_DAYS[0])
       : base.nextReviewAt;
@@ -360,7 +367,7 @@ export function recordObjectivePractice(
       needsReview: stillNeedsReview,
       needsReviewReason: stillNeedsReview ? base.needsReviewReason ?? null : null,
       implementationInvalidated,
-      legacyUnverified: false,
+      legacyUnverified: coreMet ? false : Boolean(base.legacyUnverified),
       dimensions: updatedDims,
       attempts: base.attempts + 1,
       independentPasses: base.independentPasses + 1,

@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react';
-import { CheckCircle2, LockOpen, XCircle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, LockOpen, RefreshCw, XCircle } from 'lucide-react';
 import type { LessonPack } from '@curriculum/schemas/lesson.schema';
+import { getResolvedPredictionVariant } from '@curriculum/index';
 import { useProgress } from '@/features/progress/ProgressContext';
 import { deterministicShuffle } from '@/features/assessment/shuffleOptions';
+import { InlineCodeText } from '@/components/common/InlineCodeText';
 
 export function PredictionChallenge({
   challenge,
@@ -12,14 +14,60 @@ export function PredictionChallenge({
   const { state, submitPrediction } = useProgress();
   const saved = state.predictions[challenge.id];
 
-  const [selectedId, setSelectedId] = useState<string>(saved?.selectedOptionId ?? '');
-  const [reasoning, setReasoning] = useState<string>(saved?.reasoningNote ?? '');
+  const [activeVariantId, setActiveVariantId] = useState<string>(
+    saved?.activeVariantId ?? 'v1',
+  );
+  const [draftSelections, setDraftSelections] = useState<Record<string, string>>({});
+  const [draftReasoning, setDraftReasoning] = useState<Record<string, string>>({});
   const [errorMsg, setErrorMsg] = useState<string>('');
-  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const optionRefs = useRef<Record<string, Array<HTMLButtonElement | null>>>({});
+
+  const resolved = getResolvedPredictionVariant(challenge, activeVariantId);
+  const committedAttempt =
+    saved?.variants?.[resolved.variantId] ??
+    (saved?.firstAttempt?.variantId === resolved.variantId
+      ? saved.firstAttempt
+      : !saved?.firstAttempt && resolved.variantId === 'v1' && saved?.revealed
+        ? {
+            selectedOptionId: saved.selectedOptionId,
+            reasoningNote: saved.reasoningNote,
+            correct: saved.correct,
+            timestamp: saved.timestamp,
+            variantId: 'v1',
+          }
+        : undefined);
+
+  const isRevealed = Boolean(committedAttempt);
+  const draftKey = `${challenge.id}:${resolved.variantId}`;
+  const selectedId = committedAttempt?.selectedOptionId ?? draftSelections[draftKey] ?? '';
+  const reasoning = committedAttempt?.reasoningNote ?? draftReasoning[draftKey] ?? '';
+
+  useEffect(() => {
+    if (saved?.activeVariantId) {
+      setActiveVariantId(saved.activeVariantId);
+    }
+  }, [saved?.activeVariantId]);
+
+  const hasVerifiedUnderstandingPass = state.evidenceRecords.some(
+    (rec) =>
+      rec.itemId === challenge.id &&
+      rec.evidenceType === 'understanding' &&
+      rec.outcome === 'pass' &&
+      !rec.assisted,
+  );
+
+  const allVariantIds = ['v1', ...(challenge.variants?.map((v) => v.variantId) ?? [])];
+  const unseenVariantId = allVariantIds.find((vid) => {
+    if (vid === resolved.variantId) return false;
+    if (saved?.variants?.[vid]) return false;
+    if (saved?.firstAttempt?.variantId === vid) return false;
+    if (!saved?.firstAttempt && saved?.revealed && vid === 'v1') return false;
+    return true;
+  });
 
   const displayedOptions = deterministicShuffle(
-    challenge.options,
-    `${state.assessmentSeed ?? 'default'}:${challenge.id}:v1`,
+    resolved.options,
+    `${state.assessmentSeed ?? 'default'}:${challenge.id}:${resolved.variantId}`,
   );
 
   const selectedIdx = displayedOptions.findIndex((o) => o.id === selectedId);
@@ -29,7 +77,7 @@ export function PredictionChallenge({
     e: React.KeyboardEvent<HTMLButtonElement>,
     optIdx: number,
   ) => {
-    if (saved?.revealed) return;
+    if (isRevealed) return;
     let nextIdx: number | null = null;
     if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
       nextIdx = (optIdx + 1) % displayedOptions.length;
@@ -39,8 +87,8 @@ export function PredictionChallenge({
     if (nextIdx !== null) {
       e.preventDefault();
       const nextOpt = displayedOptions[nextIdx];
-      setSelectedId(nextOpt.id);
-      optionRefs.current[nextIdx]?.focus();
+      setDraftSelections((prev) => ({ ...prev, [draftKey]: nextOpt.id }));
+      optionRefs.current[draftKey]?.[nextIdx]?.focus();
     }
   };
 
@@ -54,9 +102,17 @@ export function PredictionChallenge({
       challengeId: challenge.id,
       selectedOptionId: selectedId,
       reasoningNote: reasoning.trim(),
-      correct: selectedId === challenge.correctOptionId,
+      correct: selectedId === resolved.correctOptionId,
+      variantId: resolved.variantId,
     });
   };
+
+  const handleSwitchVariant = (nextVid: string) => {
+    setErrorMsg('');
+    setActiveVariantId(nextVid);
+  };
+
+  const needsRecovery = Boolean(saved?.revealed && !hasVerifiedUnderstandingPass);
 
   return (
     <section
@@ -64,28 +120,52 @@ export function PredictionChallenge({
       data-activity="explore"
       aria-labelledby="prediction-heading"
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 'var(--space-2)',
+          marginBottom: 'var(--space-2)',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
           <span className="activity-eyebrow">Explore</span>
           <span className="badge badge-accent">Predict Before Reveal</span>
+          {hasVerifiedUnderstandingPass ? (
+            <span className="badge badge-pass">Understanding Verified</span>
+          ) : saved?.revealed ? (
+            <span className="badge badge-amber">Recovery Check Available</span>
+          ) : null}
+          {resolved.variantId !== 'v1' && (
+            <span className="badge badge-indigo">Recovery Variant {resolved.variantId}</span>
+          )}
         </div>
         <span className="mono" style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
           {challenge.objectiveIds.join(' · ')}
         </span>
       </div>
 
-      <h2 id="prediction-heading">{challenge.title}</h2>
-      <p style={{ fontSize: '0.94rem' }}>{challenge.prompt}</p>
+      {saved?.firstAttempt && resolved.variantId !== saved.firstAttempt.variantId && (
+        <div style={{ marginBottom: 'var(--space-2)' }}>
+          <span className="badge">
+            Opening prediction ({saved.firstAttempt.variantId}):{' '}
+            {saved.firstAttempt.correct ? 'Matched' : 'Formative misprediction'} (locked)
+          </span>
+        </div>
+      )}
+
+      <h2 id="prediction-heading">{resolved.title}</h2>
+      <p style={{ fontSize: '0.94rem' }}>{resolved.prompt}</p>
 
       <pre tabIndex={0} aria-label="Prediction code snippet" style={{ marginBottom: 'var(--space-4)' }}>
-        <code>{challenge.code}</code>
+        <code>{resolved.code}</code>
       </pre>
 
-      <div className="choice-list" role="radiogroup" aria-label="Predicted stdout options">
+      <div className="choice-list" role="radiogroup" aria-label={`Predicted stdout options (${resolved.variantId})`}>
         {displayedOptions.map((opt, optIdx) => {
           const isSelected = selectedId === opt.id;
-          const isRevealed = Boolean(saved?.revealed);
-          const isCorrectOption = opt.id === challenge.correctOptionId;
+          const isCorrectOption = opt.id === resolved.correctOptionId;
           let cls = 'choice-option';
           if (isRevealed) {
             if (isCorrectOption) cls += ' correct';
@@ -99,7 +179,10 @@ export function PredictionChallenge({
               key={opt.id}
               data-option-id={opt.id}
               ref={(el) => {
-                optionRefs.current[optIdx] = el;
+                if (!optionRefs.current[draftKey]) {
+                  optionRefs.current[draftKey] = [];
+                }
+                optionRefs.current[draftKey][optIdx] = el;
               }}
               type="button"
               role="radio"
@@ -107,8 +190,8 @@ export function PredictionChallenge({
               tabIndex={optIdx === rovingIdx ? 0 : -1}
               className={cls}
               onKeyDown={(e) => handleRadioKeyDown(e, optIdx)}
-              onClick={() => !saved?.revealed && setSelectedId(opt.id)}
-              disabled={Boolean(saved?.revealed)}
+              onClick={() => !isRevealed && setDraftSelections((prev) => ({ ...prev, [draftKey]: opt.id }))}
+              disabled={isRevealed}
             >
               <span className="mono" style={{ fontWeight: 600 }}>
                 {isSelected ? '●' : '○'}
@@ -128,8 +211,10 @@ export function PredictionChallenge({
           className="textarea-input"
           placeholder="e.g., Why is same_before_cast False, and why didn't final_score change to 90.0?"
           value={reasoning}
-          onChange={(e) => setReasoning(e.target.value)}
-          disabled={Boolean(saved?.revealed)}
+          onChange={(e) =>
+            setDraftReasoning((prev) => ({ ...prev, [draftKey]: e.target.value }))
+          }
+          disabled={isRevealed}
         />
       </div>
 
@@ -139,7 +224,7 @@ export function PredictionChallenge({
         </p>
       )}
 
-      {!saved?.revealed ? (
+      {!isRevealed ? (
         <div style={{ marginTop: 'var(--space-3)' }}>
           <button type="button" className="btn btn-primary" onClick={handleReveal}>
             <LockOpen size={15} aria-hidden="true" />
@@ -147,24 +232,43 @@ export function PredictionChallenge({
           </button>
         </div>
       ) : (
-        <div
-          className={`callout ${saved.correct ? 'callout-note' : 'callout-caution'}`}
-          style={{ marginTop: 'var(--space-4)' }}
-          aria-live="polite"
-        >
-          <div className="callout-title" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            {saved.correct ? (
-              <CheckCircle2 size={15} color="var(--pass)" aria-hidden="true" />
-            ) : (
-              <XCircle size={15} color="var(--amber)" aria-hidden="true" />
-            )}
-            <span>
-              {saved.correct
-                ? 'Prediction matched exact Python output'
-                : `Actual output: ${challenge.actualOutput}`}
-            </span>
+        <div style={{ marginTop: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          <div
+            className={`callout ${committedAttempt?.correct ? 'callout-note' : 'callout-caution'}`}
+            aria-live="polite"
+          >
+            <div className="callout-title" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              {committedAttempt?.correct ? (
+                <CheckCircle2 size={15} color="var(--pass)" aria-hidden="true" />
+              ) : (
+                <XCircle size={15} color="var(--amber)" aria-hidden="true" />
+              )}
+              <span>
+                {committedAttempt?.correct
+                  ? 'Prediction matched exact Python output'
+                  : `Actual output: ${resolved.actualOutput}`}
+              </span>
+            </div>
+            <p style={{ margin: 0, fontSize: '0.88rem' }}>
+              <InlineCodeText text={resolved.explanation} />
+            </p>
           </div>
-          <p style={{ margin: 0, fontSize: '0.88rem' }}>{challenge.explanation}</p>
+
+          {needsRecovery && unseenVariantId && (
+            <div className="panel-recessed" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-2)' }}>
+              <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                First mispredictions (and migrated predictions) are formative. After reviewing the explanation above, prove your understanding on a fresh trace:
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => handleSwitchVariant(unseenVariantId)}
+              >
+                <RefreshCw size={13} aria-hidden="true" />
+                <span>Try Fresh Equivalent Understanding Check</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>

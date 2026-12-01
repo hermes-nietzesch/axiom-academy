@@ -149,6 +149,7 @@ def _make_axiom_helpers(
     _id_fn,
     _repr_fn,
     _isinstance_fn,
+    _enumerate_fn,
     _set_fn,
     _dict_fn,
     _SyntaxError,
@@ -429,6 +430,14 @@ def _make_axiom_helpers(
                         tgt = stmt.targets[0]
                         if _isinstance_fn(tgt, _ast_mod.Name) and tgt.id in overrides:
                             stmt.value = _ast_mod.Constant(value=overrides[tgt.id])
+                        elif (
+                            _isinstance_fn(tgt, (_ast_mod.Tuple, _ast_mod.List))
+                            and _isinstance_fn(stmt.value, (_ast_mod.Tuple, _ast_mod.List))
+                            and _len_fn(tgt.elts) == _len_fn(stmt.value.elts)
+                        ):
+                            for _idx, _elt in _enumerate_fn(tgt.elts):
+                                if _isinstance_fn(_elt, _ast_mod.Name) and _elt.id in overrides:
+                                    stmt.value.elts[_idx] = _ast_mod.Constant(value=overrides[_elt.id])
                     elif _isinstance_fn(stmt, _ast_mod.AnnAssign) and stmt.value is not None:
                         if _isinstance_fn(stmt.target, _ast_mod.Name) and stmt.target.id in overrides:
                             stmt.value = _ast_mod.Constant(value=overrides[stmt.target.id])
@@ -545,6 +554,7 @@ _axiom_check_ast_policy, _axiom_run_user, _axiom_run_learner, _axiom_run_test_ca
     id,
     repr,
     isinstance,
+    enumerate,
     set,
     dict,
     SyntaxError,

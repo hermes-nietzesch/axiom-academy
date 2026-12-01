@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { CheckCircle2, Info, Save, ShieldCheck, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, RefreshCw, Save, ShieldCheck, XCircle } from 'lucide-react';
 import type { MechanismCheckItem } from '@curriculum/schemas/lesson.schema';
+import { getResolvedMechanismVariant } from '@curriculum/index';
 import { useProgress } from '@/features/progress/ProgressContext';
 import { InlineCodeText } from '@/components/common/InlineCodeText';
 import { deterministicShuffle, positionLetter } from '@/features/assessment/shuffleOptions';
@@ -52,7 +53,12 @@ export function UnderstandingCheck({
   mechanismCheck,
 }: UnderstandingCheckProps) {
   const inputBaseId = useId();
-  const { state, saveLessonNote, submitUnderstandingCheck } = useProgress();
+  const {
+    state,
+    saveLessonNote,
+    submitUnderstandingCheck,
+    recordUnderstandingRubricExposure,
+  } = useProgress();
   const storageKey = lessonId ? `understanding:${lessonId}:${id}` : `understanding:${id}`;
   const stored = parseStoredNote(state.notes[storageKey]);
 
@@ -66,10 +72,11 @@ export function UnderstandingCheck({
   const savedMech = mechanismCheck
     ? state.understandingChecks?.[mechanismCheck.id]
     : undefined;
-  const [selectedMechId, setSelectedMechId] = useState<string>(
-    savedMech?.selectedOptionId ?? '',
+  const [activeVariantId, setActiveVariantId] = useState<string>(
+    savedMech?.activeVariantId ?? 'v1',
   );
-  const mechOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [draftSelections, setDraftSelections] = useState<Record<string, string>>({});
+  const mechOptionRefs = useRef<Record<string, Array<HTMLButtonElement | null>>>({});
 
   useEffect(() => {
     const nextStored = parseStoredNote(state.notes[storageKey]);
@@ -81,10 +88,79 @@ export function UnderstandingCheck({
   }, [storageKey, state.notes]);
 
   useEffect(() => {
-    if (savedMech) {
-      setSelectedMechId(savedMech.selectedOptionId);
+    if (savedMech?.activeVariantId) {
+      setActiveVariantId(savedMech.activeVariantId);
     }
-  }, [savedMech]);
+  }, [savedMech?.activeVariantId]);
+
+  const v1Committed = Boolean(
+    savedMech?.variants?.v1 ||
+      (!savedMech?.firstAttempt && savedMech?.selectedOptionId),
+  );
+  const isV1RubricExposed = Boolean(
+    savedMech?.rubricExposedBeforeV1 ||
+      (revealed && !v1Committed),
+  );
+
+  // Sync exposure if a learner loaded existing revealed notes before v1 commit
+  useEffect(() => {
+    if (mechanismCheck && revealed && !v1Committed && !savedMech?.rubricExposedBeforeV1) {
+      recordUnderstandingRubricExposure(mechanismCheck.id, objectiveId);
+    }
+  }, [
+    mechanismCheck,
+    objectiveId,
+    revealed,
+    v1Committed,
+    savedMech?.rubricExposedBeforeV1,
+    recordUnderstandingRubricExposure,
+  ]);
+
+  const resolvedMech = mechanismCheck
+    ? getResolvedMechanismVariant(mechanismCheck, codeSnippet, activeVariantId)
+    : null;
+
+  const committedAttempt =
+    mechanismCheck && resolvedMech
+      ? savedMech?.variants?.[resolvedMech.variantId] ??
+        (savedMech?.firstAttempt?.variantId === resolvedMech.variantId
+          ? savedMech.firstAttempt
+          : !savedMech?.firstAttempt &&
+              resolvedMech.variantId === 'v1' &&
+              savedMech?.selectedOptionId
+            ? {
+                selectedOptionId: savedMech.selectedOptionId,
+                correct: savedMech.correct,
+                timestamp: savedMech.timestamp,
+                variantId: 'v1',
+                assisted: savedMech.rubricExposedBeforeV1,
+              }
+            : undefined)
+      : undefined;
+
+  const hasVerifiedMechPass = Boolean(
+    mechanismCheck &&
+      state.evidenceRecords.some(
+        (rec) =>
+          rec.itemId === mechanismCheck.id &&
+          rec.evidenceType === 'understanding' &&
+          rec.outcome === 'pass' &&
+          !rec.assisted,
+      ),
+  );
+
+  const allVariantIds = mechanismCheck
+    ? ['v1', ...(mechanismCheck.variants?.map((v) => v.variantId) ?? [])]
+    : [];
+  const unseenVariantId = mechanismCheck
+    ? allVariantIds.find((vid) => {
+        if (vid === resolvedMech?.variantId) return false;
+        if (savedMech?.variants?.[vid]) return false;
+        if (savedMech?.firstAttempt?.variantId === vid) return false;
+        if (!savedMech?.firstAttempt && savedMech?.selectedOptionId && vid === 'v1') return false;
+        return true;
+      })
+    : undefined;
 
   const handleSaveAndCompare = () => {
     if (!traceAnswer.trim() && !reasoning.trim()) {
@@ -94,6 +170,9 @@ export function UnderstandingCheck({
       return;
     }
     setValidationError(null);
+    if (mechanismCheck && !v1Committed) {
+      recordUnderstandingRubricExposure(mechanismCheck.id, objectiveId);
+    }
     const payload: StoredUnderstandingNote = {
       traceAnswer: traceAnswer.trim(),
       reasoning: reasoning.trim(),
@@ -103,13 +182,19 @@ export function UnderstandingCheck({
     setRevealed(true);
   };
 
-  const displayedMechOptions = mechanismCheck
-    ? deterministicShuffle(
-        mechanismCheck.options,
-        `${state.assessmentSeed ?? 'default'}:${mechanismCheck.id}:v1`,
-      )
-    : [];
-  const activeMechId = savedMech?.selectedOptionId ?? selectedMechId;
+  const displayedMechOptions =
+    mechanismCheck && resolvedMech
+      ? deterministicShuffle(
+          resolvedMech.options,
+          `${state.assessmentSeed ?? 'default'}:${mechanismCheck.id}:${resolvedMech.variantId}`,
+        )
+      : [];
+  const draftKey =
+    mechanismCheck && resolvedMech
+      ? `${mechanismCheck.id}:${resolvedMech.variantId}`
+      : id;
+  const activeMechId =
+    committedAttempt?.selectedOptionId ?? draftSelections[draftKey] ?? '';
   const selectedMechIdx = displayedMechOptions.findIndex((o) => o.id === activeMechId);
   const rovingMechIdx = selectedMechIdx >= 0 ? selectedMechIdx : 0;
 
@@ -117,30 +202,45 @@ export function UnderstandingCheck({
     e: React.KeyboardEvent<HTMLButtonElement>,
     optIdx: number,
   ) => {
-    if (savedMech || displayedMechOptions.length === 0) return;
+    if (committedAttempt || displayedMechOptions.length === 0) return;
     let nextIdx: number | null = null;
     if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-      nextIdx = (optIdx + 1) % displayedMechOptions.length;
+      nextIdx = (optIdx + 1) % displayedOptionsLength(displayedMechOptions.length);
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
       nextIdx = (optIdx - 1 + displayedMechOptions.length) % displayedMechOptions.length;
     }
     if (nextIdx !== null) {
       e.preventDefault();
       const nextOpt = displayedMechOptions[nextIdx];
-      setSelectedMechId(nextOpt.id);
-      mechOptionRefs.current[nextIdx]?.focus();
+      setDraftSelections((prev) => ({ ...prev, [draftKey]: nextOpt.id }));
+      mechOptionRefs.current[draftKey]?.[nextIdx]?.focus();
     }
   };
 
+  function displayedOptionsLength(len: number): number {
+    return len > 0 ? len : 1;
+  }
+
   const handleCommitMechanism = () => {
-    if (!mechanismCheck || savedMech || !selectedMechId) return;
+    if (!mechanismCheck || !resolvedMech || committedAttempt || !activeMechId) return;
+    const isAssistedSubmission = resolvedMech.variantId === 'v1' && isV1RubricExposed;
     submitUnderstandingCheck({
       checkId: mechanismCheck.id,
       objectiveId,
-      selectedOptionId: selectedMechId,
-      correct: selectedMechId === mechanismCheck.correctOptionId,
+      selectedOptionId: activeMechId,
+      correct: activeMechId === resolvedMech.correctOptionId,
+      variantId: resolvedMech.variantId,
+      assisted: isAssistedSubmission,
     });
   };
+
+  const handleSwitchVariant = (nextVid: string) => {
+    setActiveVariantId(nextVid);
+  };
+
+  const isActiveV1Exposed =
+    resolvedMech?.variantId === 'v1' &&
+    Boolean(isV1RubricExposed || committedAttempt?.assisted);
 
   return (
     <section
@@ -291,7 +391,7 @@ export function UnderstandingCheck({
         </div>
       )}
 
-      {mechanismCheck && (
+      {mechanismCheck && resolvedMech && (
         <div
           className="panel-recessed"
           style={{ marginTop: 'var(--space-4)' }}
@@ -307,31 +407,78 @@ export function UnderstandingCheck({
               marginBottom: '0.5rem',
             }}
           >
-            <span className="badge badge-pass">
-              <ShieldCheck size={12} aria-hidden="true" />
-              Deterministic Mechanism Verification ({objectiveId})
-            </span>
-            {savedMech && (
-              <span className={`badge ${savedMech.correct ? 'badge-pass' : 'badge-fail'}`}>
-                {savedMech.correct ? 'Understanding Verified' : 'Needs Review'}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
+              <span className="badge badge-pass">
+                <ShieldCheck size={12} aria-hidden="true" />
+                Deterministic Mechanism Verification ({objectiveId})
               </span>
-            )}
+              {resolvedMech.variantId !== 'v1' && (
+                <span className="badge badge-indigo">Variant {resolvedMech.variantId}</span>
+              )}
+            </div>
+            {hasVerifiedMechPass ? (
+              <span className="badge badge-pass">Understanding Verified</span>
+            ) : isActiveV1Exposed ? (
+              <span className="badge badge-amber">Formative Only (Rubric Exposed)</span>
+            ) : committedAttempt && !committedAttempt.correct ? (
+              <span className="badge badge-fail">Needs Review</span>
+            ) : null}
           </div>
 
+          {isActiveV1Exposed && (
+            <div
+              className="callout callout-caution"
+              style={{ marginBottom: 'var(--space-3)' }}
+              role="note"
+            >
+              <div className="callout-title" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                <AlertTriangle size={14} aria-hidden="true" />
+                <span>Rubric Revealed Before Assessment (Formative Only)</span>
+              </div>
+              <p style={{ margin: 0, fontSize: '0.84rem' }}>
+                Key concepts for Variant v1 were revealed before committing an answer, so Variant v1 cannot grant independent understanding credit. Use a fresh equivalent mechanism check below to verify independent understanding.
+              </p>
+            </div>
+          )}
+
+          {savedMech?.firstAttempt && resolvedMech.variantId !== savedMech.firstAttempt.variantId && (
+            <div style={{ marginBottom: '0.45rem' }}>
+              <span className="badge">
+                First attempt ({savedMech.firstAttempt.variantId}):{' '}
+                {savedMech.firstAttempt.assisted
+                  ? 'Formative only (rubric exposed)'
+                  : savedMech.firstAttempt.correct
+                    ? 'Verified'
+                    : 'Missed'}{' '}
+                (locked)
+              </span>
+            </div>
+          )}
+
+          {resolvedMech.variantId !== 'v1' && resolvedMech.codeSnippet && (
+            <pre
+              tabIndex={0}
+              aria-label={`Equivalent trace code snippet (${resolvedMech.variantId})`}
+              style={{ marginBottom: 'var(--space-3)' }}
+            >
+              <code>{resolvedMech.codeSnippet}</code>
+            </pre>
+          )}
+
           <p style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '0.6rem' }}>
-            <InlineCodeText text={mechanismCheck.prompt} />
+            <InlineCodeText text={resolvedMech.prompt} />
           </p>
 
           <div
             className="choice-list"
             role="radiogroup"
-            aria-label={`Mechanism check options for ${objectiveId}`}
+            aria-label={`Mechanism check options for ${objectiveId} (${resolvedMech.variantId})`}
           >
             {displayedMechOptions.map((opt, optIdx) => {
               const isSelected = activeMechId === opt.id;
-              const isCorrectOpt = opt.id === mechanismCheck.correctOptionId;
+              const isCorrectOpt = opt.id === resolvedMech.correctOptionId;
               let cls = 'choice-option';
-              if (savedMech) {
+              if (committedAttempt) {
                 if (isCorrectOpt) cls += ' correct';
                 else if (isSelected) cls += ' incorrect';
               } else if (isSelected) {
@@ -343,16 +490,22 @@ export function UnderstandingCheck({
                   key={opt.id}
                   data-option-id={opt.id}
                   ref={(el) => {
-                    mechOptionRefs.current[optIdx] = el;
+                    if (!mechOptionRefs.current[draftKey]) {
+                      mechOptionRefs.current[draftKey] = [];
+                    }
+                    mechOptionRefs.current[draftKey][optIdx] = el;
                   }}
                   type="button"
                   role="radio"
                   aria-checked={isSelected}
                   tabIndex={optIdx === rovingMechIdx ? 0 : -1}
-                  disabled={Boolean(savedMech)}
+                  disabled={Boolean(committedAttempt)}
                   className={cls}
                   onKeyDown={(e) => handleMechKeyDown(e, optIdx)}
-                  onClick={() => !savedMech && setSelectedMechId(opt.id)}
+                  onClick={() =>
+                    !committedAttempt &&
+                    setDraftSelections((prev) => ({ ...prev, [draftKey]: opt.id }))
+                  }
                 >
                   <span className="mono" style={{ fontWeight: 600 }}>
                     {positionLetter(optIdx)}.
@@ -365,34 +518,66 @@ export function UnderstandingCheck({
             })}
           </div>
 
-          {!savedMech ? (
-            <div style={{ marginTop: 'var(--space-3)' }}>
+          {!committedAttempt ? (
+            <div style={{ marginTop: 'var(--space-3)', display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
-                disabled={!selectedMechId}
+                disabled={!activeMechId}
                 onClick={handleCommitMechanism}
               >
                 Verify Mechanism Explanation
               </button>
+              {isActiveV1Exposed && unseenVariantId && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => handleSwitchVariant(unseenVariantId)}
+                >
+                  <RefreshCw size={13} aria-hidden="true" />
+                  <span>Try Fresh Equivalent Mechanism Check</span>
+                </button>
+              )}
             </div>
           ) : (
-            <div
-              className={`callout ${savedMech.correct ? 'callout-note' : 'callout-caution'}`}
-              style={{ marginTop: 'var(--space-3)' }}
-              aria-live="polite"
-            >
-              <div className="callout-title" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                {savedMech.correct ? (
-                  <CheckCircle2 size={14} color="var(--pass)" aria-hidden="true" />
-                ) : (
-                  <XCircle size={14} color="var(--amber)" aria-hidden="true" />
-                )}
-                <span>Mechanism Explanation</span>
+            <div style={{ marginTop: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+              <div
+                className={`callout ${
+                  committedAttempt.correct && !committedAttempt.assisted
+                    ? 'callout-note'
+                    : 'callout-caution'
+                }`}
+                aria-live="polite"
+              >
+                <div className="callout-title" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                  {committedAttempt.correct && !committedAttempt.assisted ? (
+                    <CheckCircle2 size={14} color="var(--pass)" aria-hidden="true" />
+                  ) : (
+                    <XCircle size={14} color="var(--amber)" aria-hidden="true" />
+                  )}
+                  <span>
+                    {committedAttempt.assisted
+                      ? 'Formative Feedback (Rubric Exposed — No Credit)'
+                      : 'Mechanism Explanation'}
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: '0.85rem' }}>
+                  <InlineCodeText text={resolvedMech.explanation} />
+                </p>
               </div>
-              <p style={{ margin: 0, fontSize: '0.85rem' }}>
-                <InlineCodeText text={mechanismCheck.explanation} />
-              </p>
+
+              {!hasVerifiedMechPass && unseenVariantId && (
+                <div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => handleSwitchVariant(unseenVariantId)}
+                  >
+                    <RefreshCw size={13} aria-hidden="true" />
+                    <span>Try Fresh Equivalent Mechanism Check</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

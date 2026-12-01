@@ -1,4 +1,5 @@
 import type { LabInputTrial, LabTestCase } from '@curriculum/schemas/lesson.schema';
+import { generateDynamicTrials } from './trialGenerator';
 import type {
   GradePythonOptions,
   GradeTestResult,
@@ -247,7 +248,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function evaluateTrialSnapshot(
   trial: LabInputTrial,
   rawTrial: unknown,
+  options: { hideDetails?: boolean } = {},
 ): GradeTestResult {
+  const hideDetails = options.hideDetails !== false;
   if (!isRecord(rawTrial) || typeof rawTrial.status !== 'string') {
     return {
       id: trial.id,
@@ -258,15 +261,18 @@ export function evaluateTrialSnapshot(
     };
   }
   if (rawTrial.status !== 'ok') {
-    const err =
+    const rawErr =
       typeof rawTrial.errorMessage === 'string' && rawTrial.errorMessage
         ? rawTrial.errorMessage
         : `Execution ended with ${rawTrial.status}`;
+    const safeErrorType = rawErr.split(':')[0]?.trim() || rawTrial.status;
     return {
       id: trial.id,
       label: trial.label,
       passed: false,
-      message: `Trial failed (${rawTrial.status}): ${err}`,
+      message: hideDetails
+        ? `Varied-input check failed (${rawTrial.status}: ${safeErrorType}). Compute dynamically from the starting input variables instead of fixed values or lookup tables.`
+        : `Trial failed (${rawTrial.status}): ${rawErr}`,
       hintOnFail: trial.hintOnFail,
     };
   }
@@ -309,7 +315,9 @@ export function evaluateTrialSnapshot(
           id: trial.id,
           label: trial.label,
           passed: false,
-          message: `Variable '${varName}' is non-finite (${String(actual.value)}), expected ${String(expected.value)}.`,
+          message: hideDetails
+            ? `Varied-input check failed: variable '${varName}' evaluated to a non-finite float on fresh inputs.`
+            : `Variable '${varName}' is non-finite (${String(actual.value)}), expected ${String(expected.value)}.`,
           hintOnFail: trial.hintOnFail,
         };
       }
@@ -319,7 +327,9 @@ export function evaluateTrialSnapshot(
           id: trial.id,
           label: trial.label,
           passed: false,
-          message: `Expected ${varName} == ${String(expected.value)} (got ${String(actual.value)} — check that your code computes from inputs rather than hardcoded numbers).`,
+          message: hideDetails
+            ? `Varied-input check failed: '${varName}' did not match the computed result for fresh inputs. Compute from the input variables (each declared on its own line) rather than hardcoded values or lookup tables.`
+            : `Expected ${varName} == ${String(expected.value)} (got ${String(actual.value)} — check that your code computes from inputs rather than hardcoded numbers).`,
           hintOnFail: trial.hintOnFail,
         };
       }
@@ -328,7 +338,9 @@ export function evaluateTrialSnapshot(
         id: trial.id,
         label: trial.label,
         passed: false,
-        message: `Expected ${varName} == ${JSON.stringify(expected.value)} (got ${JSON.stringify(actual.value)} — check that your code computes from inputs rather than hardcoded numbers).`,
+        message: hideDetails
+          ? `Varied-input check failed: '${varName}' did not match the computed result for fresh inputs. Compute dynamically from the input variables rather than hardcoded values or lookup tables.`
+          : `Expected ${varName} == ${JSON.stringify(expected.value)} (got ${JSON.stringify(actual.value)} — check that your code computes from inputs rather than hardcoded numbers).`,
         hintOnFail: trial.hintOnFail,
       };
     }
@@ -341,7 +353,9 @@ export function evaluateTrialSnapshot(
         id: trial.id,
         label: trial.label,
         passed: false,
-        message: `Expected printed output '${trial.expectedStdout.trim()}', got '${actualStdout}'.`,
+        message: hideDetails
+          ? 'Varied-input check failed: printed stdout did not match the computed result for fresh inputs.'
+          : `Expected printed output '${trial.expectedStdout.trim()}', got '${actualStdout}'.`,
         hintOnFail: trial.hintOnFail,
       };
     }
@@ -1076,7 +1090,13 @@ export class PythonRuntimeManager {
     const maxOutputChars = options.maxOutputChars ?? DEFAULT_MAX_OUTPUT_CHARS;
 
     const canonicalTests = options.tests;
-    const inputTrials = options.inputTrials ?? [];
+    const trialSeed = options.trialGenerator
+      ? options.trialSeed ?? createCryptoToken('trial')
+      : undefined;
+    const inputTrials = options.trialGenerator
+      ? generateDynamicTrials(options.trialGenerator, trialSeed!)
+      : options.inputTrials ?? [];
+    const hideTrialDetails = options.revealTrialDetails !== true;
     if (canonicalTests.length === 0) {
       return this.buildAbortedGradeResult(
         canonicalTests,
@@ -1254,7 +1274,11 @@ export class PythonRuntimeManager {
           }
         }
         for (const trial of inputTrials) {
-          validatedCases.push(evaluateTrialSnapshot(trial, snapshotById.get(trial.id)));
+          validatedCases.push(
+            evaluateTrialSnapshot(trial, snapshotById.get(trial.id), {
+              hideDetails: hideTrialDetails,
+            }),
+          );
         }
       }
     }
@@ -1275,6 +1299,7 @@ export class PythonRuntimeManager {
       totalCount,
       cases: validatedCases,
       gradingChannel: inputTrials.length > 0 ? 'snapshot_trusted_js' : 'isolated_test_call',
+      trialSeed,
     };
   }
 }

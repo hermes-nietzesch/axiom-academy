@@ -172,11 +172,15 @@ export function ModuleOverviewPage() {
                             <span className={`badge ${badgeCls}`}>
                               {status.replace('_', ' ')}
                             </span>
-                            {prog?.historicalAttainment && (
+                            {prog?.historicalAttainment && !prog?.legacyUnverified && (
                               <span className="badge badge-pass">historical attainment</span>
                             )}
                             {prog?.legacyUnverified && (
-                              <span className="badge badge-amber">legacy unverified</span>
+                              <span className="badge badge-amber">
+                                {prog?.historicalAttainment
+                                  ? 'legacy historical (unverified)'
+                                  : 'legacy unverified'}
+                              </span>
                             )}
                             {prog?.needsReview && (
                               <span className="badge badge-fail" title={prog.needsReviewReason ?? undefined}>

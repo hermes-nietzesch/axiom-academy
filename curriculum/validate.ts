@@ -157,6 +157,23 @@ export function validateCurriculum(
         `Lesson ${lesson.lessonId} predictionChallenge.correctOptionId is not among options`,
       );
     }
+    if (lesson.predictionChallenge.variants) {
+      const seenPredVariants = new Set<string>(['v1']);
+      for (const variant of lesson.predictionChallenge.variants) {
+        if (seenPredVariants.has(variant.variantId)) {
+          errors.push(
+            `Duplicate variantId "${variant.variantId}" in predictionChallenge ${lesson.predictionChallenge.id}`,
+          );
+        }
+        seenPredVariants.add(variant.variantId);
+        const varOptIds = new Set(variant.options.map((o) => o.id));
+        if (!varOptIds.has(variant.correctOptionId)) {
+          errors.push(
+            `predictionChallenge ${lesson.predictionChallenge.id} variant ${variant.variantId} correctOptionId is not among options`,
+          );
+        }
+      }
+    }
 
     const labById = new Map<string, LessonPack['independentExercise'][number]>();
     for (const lab of lesson.independentExercise) {
@@ -187,6 +204,15 @@ export function validateCurriculum(
         }
         seenTrialIds.add(trial.id);
       }
+      if (lab.trialGenerator) {
+        const { baseMin, baseMax, deltaMin, deltaMax } = lab.trialGenerator.params;
+        if (baseMax <= baseMin) {
+          errors.push(`Lab ${lab.id} trialGenerator requires baseMax > baseMin`);
+        }
+        if (deltaMax < deltaMin) {
+          errors.push(`Lab ${lab.id} trialGenerator requires deltaMax >= deltaMin`);
+        }
+      }
 
       if (lab.variants) {
         const seenVariantIds = new Set<string>(['v1']);
@@ -212,6 +238,19 @@ export function validateCurriculum(
               );
             }
             seenVariantTrialIds.add(trial.id);
+          }
+          if (variant.trialGenerator) {
+            const { baseMin, baseMax, deltaMin, deltaMax } = variant.trialGenerator.params;
+            if (baseMax <= baseMin) {
+              errors.push(
+                `Lab ${lab.id} variant ${variant.variantId} trialGenerator requires baseMax > baseMin`,
+              );
+            }
+            if (deltaMax < deltaMin) {
+              errors.push(
+                `Lab ${lab.id} variant ${variant.variantId} trialGenerator requires deltaMax >= deltaMin`,
+              );
+            }
           }
         }
       }
@@ -319,6 +358,23 @@ export function validateCurriculum(
             errors.push(
               `Understanding check ${uc.id} mechanismCheck.correctOptionId is not in options`,
             );
+          }
+          if (uc.mechanismCheck.variants) {
+            const seenMechVars = new Set<string>(['v1']);
+            for (const mv of uc.mechanismCheck.variants) {
+              if (seenMechVars.has(mv.variantId)) {
+                errors.push(
+                  `Duplicate variantId "${mv.variantId}" in understandingCheck ${uc.id} mechanismCheck`,
+                );
+              }
+              seenMechVars.add(mv.variantId);
+              const mvOpts = new Set(mv.options.map((o) => o.id));
+              if (!mvOpts.has(mv.correctOptionId)) {
+                errors.push(
+                  `Understanding check ${uc.id} mechanismCheck variant ${mv.variantId} correctOptionId is not in options`,
+                );
+              }
+            }
           }
         }
       }
@@ -447,6 +503,31 @@ export function validateCurriculum(
               errors.push(
                 `Block ${block.id} (retrieval_prompt) references unknown objective ${block.objectiveId}`,
               );
+            }
+            if (block.mechanismCheck) {
+              const mechOptIds = new Set(block.mechanismCheck.options.map((o) => o.id));
+              if (!mechOptIds.has(block.mechanismCheck.correctOptionId)) {
+                errors.push(
+                  `Block ${block.id} mechanismCheck.correctOptionId is not in options`,
+                );
+              }
+              if (block.mechanismCheck.variants) {
+                const seenMechVars = new Set<string>(['v1']);
+                for (const mv of block.mechanismCheck.variants) {
+                  if (seenMechVars.has(mv.variantId)) {
+                    errors.push(
+                      `Duplicate variantId "${mv.variantId}" in block ${block.id} mechanismCheck`,
+                    );
+                  }
+                  seenMechVars.add(mv.variantId);
+                  const mvOpts = new Set(mv.options.map((o) => o.id));
+                  if (!mvOpts.has(mv.correctOptionId)) {
+                    errors.push(
+                      `Block ${block.id} mechanismCheck variant ${mv.variantId} correctOptionId is not in options`,
+                    );
+                  }
+                }
+              }
             }
             break;
           case 'mission_hook':

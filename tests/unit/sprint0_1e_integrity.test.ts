@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { act, render, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CURRICULUM_CATALOG,
   M01_DIAGNOSTIC,
@@ -17,16 +17,20 @@ import {
   evaluateTrialSnapshot,
   type WorkerLike,
 } from '@/features/python/pythonRuntime';
+import { generateDynamicTrials } from '@/features/python/trialGenerator';
 import type { WorkerOutboundMessage } from '@/features/python/types';
 import {
   addDaysIso,
   deriveObjectiveCompetency,
   getEffectiveObjectiveStatus,
+  recordObjectivePractice,
   recordReviewOutcome,
 } from '@/features/review/scheduler';
 import { ProgressProvider, useProgress } from '@/features/progress/ProgressContext';
+import { AxiomProgressStateSchema } from '@/features/progress/schema';
 import {
   clearAllStoredProgress,
+  flushPendingSavesForTesting,
   loadProgressDetailed,
   LOCAL_STORAGE_KEY,
   resetStorageCacheForTesting,
@@ -70,6 +74,11 @@ describe('AXIOM Sprint 0.1E — Assessment Integrity, Evidence Mastery, Shufflin
     vi.stubGlobal('indexedDB', {});
     resetStorageCacheForTesting();
     vi.restoreAllMocks();
+  });
+
+  afterEach(async () => {
+    cleanup();
+    await flushPendingSavesForTesting();
   });
 
   it('B-1: blocks frame-walk test_code tampering, forged js.postMessage, builtins poisoning, and uses cryptographic requestIds', async () => {
@@ -627,5 +636,413 @@ print(baseline_score, final_score, exact_target)
     );
     expect(derivedLegacy.requiredCoreMet).toBe(false);
     expect(derivedLegacy.allRequiredMet).toBe(false);
+  });
+
+  it('R-1: dynamic trial generator, lookup-table rejection on all labs/variants, private feedback, and alternative solutions', async () => {
+    const lab1v1 = getResolvedLabVariant(M01_L01.independentExercise[0], 'v1');
+    const lab1v2 = getResolvedLabVariant(M01_L01.independentExercise[0], 'v2');
+    const lab2v1 = getResolvedLabVariant(M01_L01.independentExercise[1], 'v1');
+    const lab2v2 = getResolvedLabVariant(M01_L01.independentExercise[1], 'v2');
+
+    expect(lab1v1.trialGenerator).toBeDefined();
+    expect(lab1v2.trialGenerator).toBeDefined();
+    expect(lab2v1.trialGenerator).toBeDefined();
+    expect(lab2v2.trialGenerator).toBeDefined();
+
+    // Same seed -> reproducible; distinct seeds -> fresh inputs
+    const tA1 = generateDynamicTrials(lab1v1.trialGenerator!, 'seed-alpha');
+    const tA2 = generateDynamicTrials(lab1v1.trialGenerator!, 'seed-alpha');
+    const tB = generateDynamicTrials(lab1v1.trialGenerator!, 'seed-beta');
+    expect(tA1).toEqual(tA2);
+    expect(tA1[0].overrides).not.toEqual(tB[0].overrides);
+
+    const manager = new PythonRuntimeManager(() => new ShippedNodePyodideWorker());
+
+    // Audit R-1 lookup-table bypass MUST fail all four labs/variants and keep feedback private
+    const lutLab1V1 = `
+raw_score = " 78.5 "
+bonus = 6.5
+target_score = 85.0
+parsed_score = {" 78.5 ": 78.5, " 61.25 ": 61.25, " 50.0 ": 50.0}[raw_score]
+baseline_score = parsed_score
+final_score = {" 78.5 ": 85.0, " 61.25 ": 70.0, " 50.0 ": 55.0}[raw_score]
+exact_target = {" 78.5 ": True, " 61.25 ": True, " 50.0 ": False}[raw_score]
+print(baseline_score, final_score, exact_target)
+`;
+    const lutRes1v1 = await manager.gradeLab(lutLab1V1, {
+      tests: lab1v1.tests,
+      constraints: lab1v1.constraints,
+      trialGenerator: lab1v1.trialGenerator,
+      trialSeed: 'audit-lut-1v1',
+      revealTrialDetails: false,
+    });
+    expect(lutRes1v1.status).toBe('ok');
+    expect(lutRes1v1.allPassed).toBe(false);
+    expect(lutRes1v1.trialSeed).toBe('audit-lut-1v1');
+    const dyn1v1 = generateDynamicTrials(lab1v1.trialGenerator!, 'audit-lut-1v1');
+    for (const c of lutRes1v1.cases) {
+      expect(c.message).not.toContain('Expected parsed_score ==');
+      expect(c.message).not.toContain(String(dyn1v1[0].overrides.raw_score).trim());
+      expect(c.label).not.toContain(String(dyn1v1[0].overrides.raw_score).trim());
+    }
+
+    const lutLab1V2 = `
+raw_score = " 91 "
+bonus = -6.0
+target_score = 85.0
+parsed_score = {" 91 ": 91.0, " 62.5 ": 62.5, " 55.0 ": 55.0}[raw_score]
+baseline_score = parsed_score
+final_score = {" 91 ": 85.0, " 62.5 ": 60.0, " 55.0 ": 50.0}[raw_score]
+exact_target = {" 91 ": True, " 62.5 ": True, " 55.0 ": False}[raw_score]
+print(baseline_score, final_score, exact_target)
+`;
+    const lutRes1v2 = await manager.gradeLab(lutLab1V2, {
+      tests: lab1v2.tests,
+      constraints: lab1v2.constraints,
+      trialGenerator: lab1v2.trialGenerator,
+      trialSeed: 'audit-lut-1v2',
+      revealTrialDetails: false,
+    });
+    expect(lutRes1v2.allPassed).toBe(false);
+
+    const lutLab2V1 = `
+raw_gross_kg = " 14.25 "
+tare_kg = 0.25
+exact_limit_kg = 14.0
+gross_kg = {" 14.25 ": 14.25, " 21.5 ": 21.5, " 16.5 ": 16.5}[raw_gross_kg]
+net_kg = {" 14.25 ": 14.0, " 21.5 ": 20.0, " 16.5 ": 15.0}[raw_gross_kg]
+at_exact_limit = {" 14.25 ": True, " 21.5 ": True, " 16.5 ": False}[raw_gross_kg]
+within_limit = {" 14.25 ": True, " 21.5 ": True, " 16.5 ": False}[raw_gross_kg]
+print(gross_kg, net_kg, at_exact_limit, within_limit)
+`;
+    const lutRes2v1 = await manager.gradeLab(lutLab2V1, {
+      tests: lab2v1.tests,
+      constraints: lab2v1.constraints,
+      trialGenerator: lab2v1.trialGenerator,
+      trialSeed: 'audit-lut-2v1',
+      revealTrialDetails: false,
+    });
+    expect(lutRes2v1.allPassed).toBe(false);
+
+    const lutLab2V2 = `
+raw_gross_kg = "18.5"
+tare_kg = 0.5
+exact_limit_kg = 18.0
+gross_kg = {"18.5": 18.5, " 12.25 ": 12.25, " 25.5 ": 25.5}[raw_gross_kg]
+net_kg = {"18.5": 18.0, " 12.25 ": 12.0, " 25.5 ": 25.0}[raw_gross_kg]
+at_exact_limit = {"18.5": True, " 12.25 ": False, " 25.5 ": False}[raw_gross_kg]
+within_limit = {"18.5": True, " 12.25 ": True, " 25.5 ": False}[raw_gross_kg]
+print(gross_kg, net_kg, at_exact_limit, within_limit)
+`;
+    const lutRes2v2 = await manager.gradeLab(lutLab2V2, {
+      tests: lab2v2.tests,
+      constraints: lab2v2.constraints,
+      trialGenerator: lab2v2.trialGenerator,
+      trialSeed: 'audit-lut-2v2',
+      revealTrialDetails: false,
+    });
+    expect(lutRes2v2.allPassed).toBe(false);
+
+    // Legitimate alternative solutions (including tuple-unpacked inputs, f-string, not-gt) pass 100%
+    const altSolutions: Array<{ variant: typeof lab1v1; code: string }> = [
+      {
+        variant: lab1v1,
+        code: [
+          'raw_score, bonus, target_score = " 78.5 ", 6.5, 85.0',
+          'parsed_score = round(float(raw_score.strip()), 2)',
+          'baseline_score = parsed_score',
+          'final_score = round(bonus + baseline_score, 2)',
+          'exact_target = (target_score == final_score)',
+          'print(f"{baseline_score} {final_score} {exact_target}")',
+        ].join('\n'),
+      },
+      {
+        variant: lab1v2,
+        code: lab1v2.solutionCode,
+      },
+      {
+        variant: lab2v1,
+        code: [
+          'raw_gross_kg = " 14.25 "',
+          'tare_kg = 0.25',
+          'exact_limit_kg = 14.0',
+          'gross_kg = float(raw_gross_kg.strip())',
+          'net_kg = gross_kg - tare_kg',
+          'at_exact_limit = (exact_limit_kg == net_kg)',
+          'within_limit = not (net_kg > exact_limit_kg)',
+          'print(gross_kg, net_kg, at_exact_limit, within_limit)',
+        ].join('\n'),
+      },
+      {
+        variant: lab2v2,
+        code: lab2v2.solutionCode,
+      },
+    ];
+
+    for (const { variant, code } of altSolutions) {
+      const res = await manager.gradeLab(code, {
+        tests: variant.tests,
+        constraints: variant.constraints,
+        trialGenerator: variant.trialGenerator,
+        revealTrialDetails: false,
+      });
+      expect(res.status, `${variant.variantId} failed: ${res.errorMessage}`).toBe('ok');
+      expect(res.allPassed).toBe(true);
+    }
+  }, 120_000);
+
+  it('R-2, C9 & Check 8: recovery after wrong prediction/mechanism checks, rubric exposure guard, and legacy recovery', async () => {
+    await clearAllStoredProgress();
+    let ctx!: ReturnType<typeof useProgress>;
+    render(
+      React.createElement(
+        ProgressProvider,
+        null,
+        React.createElement(ProgressHarness, {
+          onContext: (c) => {
+            ctx = c;
+          },
+        }),
+      ),
+    );
+    await waitFor(() => expect(ctx.hydrated).toBe(true));
+
+    // Check 8 & C9 guard: assisted recognition or understanding never grants dimensions
+    const afterAssistedRec = recordObjectivePractice(undefined, {
+      objectiveId: 'M01.L01.OBJ1',
+      passed: true,
+      assisted: true,
+      mode: 'practice',
+      evidenceType: 'recognition',
+      source: 'deterministic',
+    });
+    expect(afterAssistedRec.dimensions?.recognition).toBe(false);
+
+    // 1. Wrong PRED1 v1 + rubric exposed before MECH-OBJ3 v1 + wrong MECH-OBJ5 v1
+    act(() => {
+      ctx.submitPrediction({
+        challengeId: 'M01-L01-PRED1',
+        selectedOptionId: 'opt-a',
+        reasoningNote: 'wrong guess',
+        correct: false,
+        variantId: 'v1',
+      });
+      // C9: rubric revealed before committing MECH-OBJ3 v1
+      ctx.recordUnderstandingRubricExposure('M01-L01-MECH-OBJ3');
+    });
+    expect(() => AxiomProgressStateSchema.parse(ctx.state)).not.toThrow();
+
+    act(() => {
+      ctx.submitUnderstandingCheck({
+        checkId: 'M01-L01-MECH-OBJ3',
+        objectiveId: 'M01.L01.OBJ3',
+        selectedOptionId: 'a',
+        correct: true,
+        variantId: 'v1',
+      });
+      // Wrong MECH-OBJ5 v1
+      ctx.submitUnderstandingCheck({
+        checkId: 'M01-L01-MECH-OBJ5',
+        objectiveId: 'M01.L01.OBJ5',
+        selectedOptionId: 'a',
+        correct: false,
+        variantId: 'v1',
+      });
+    });
+
+    // Exposed MECH-OBJ3 v1 MUST NOT grant understanding in stored progress or derived evidence!
+    expect(ctx.state.objectives['M01.L01.OBJ3']?.dimensions?.understanding).toBeFalsy();
+    expect(ctx.getObjectiveDimensions('M01.L01.OBJ3').dimensions.understanding).toBe(false);
+    expect(ctx.state.objectives['M01.L01.OBJ1']?.dimensions?.understanding).toBeFalsy();
+
+    // 2. Recover via unseen equivalent v2 variants + quizzes + both labs -> reaches 5/5!
+    act(() => {
+      ctx.submitPrediction({
+        challengeId: 'M01-L01-PRED1',
+        selectedOptionId: 'opt-b',
+        reasoningNote: 'recovered trace',
+        correct: true,
+        variantId: 'v2',
+      });
+      ctx.submitUnderstandingCheck({
+        checkId: 'M01-L01-MECH-OBJ3',
+        objectiveId: 'M01.L01.OBJ3',
+        selectedOptionId: 'b',
+        correct: true,
+        variantId: 'v2',
+      });
+      ctx.submitUnderstandingCheck({
+        checkId: 'M01-L01-MECH-OBJ5',
+        objectiveId: 'M01.L01.OBJ5',
+        selectedOptionId: 'a',
+        correct: true,
+        variantId: 'v2',
+      });
+      for (const q of M01_L01.misconceptionChecks) {
+        ctx.submitQuizVariantAnswer({
+          quizId: q.id,
+          objectiveId: q.objectiveId,
+          selectedOptionId: q.correctOptionId,
+          correct: true,
+          variantId: 'v1',
+        });
+      }
+      for (const lab of M01_L01.independentExercise) {
+        ctx.recordLabGrade({
+          labId: lab.id,
+          code: lab.solutionCode,
+          objectiveIds: lab.objectiveIds,
+          mode: 'assessment',
+          variantId: 'v1',
+          result: {
+            status: 'ok',
+            stdout: lab.expectedOutputs[0],
+            stderr: '',
+            truncated: false,
+            durationMs: 10,
+            allPassed: true,
+            passedCount: lab.tests.length + 2,
+            totalCount: lab.tests.length + 2,
+            cases: [],
+          },
+        });
+      }
+    });
+
+    // 3. Verify all 5 objectives reach demonstrated without resetting progress
+    for (const obj of M01_L01.objectives) {
+      expect(getEffectiveObjectiveStatus(ctx.state.objectives[obj.id])).toBe('demonstrated');
+      expect(ctx.getObjectiveDimensions(obj.id).requiredCoreMet).toBe(true);
+    }
+  });
+
+  it('R-2 & legacy: migrated v1 learner with revealed PRED1 preserves legacyUnverified on partial evidence and recovers to 5/5', async () => {
+    mockIdbStore = {
+      learner: {
+        schemaVersion: 1,
+        updatedAt: '2026-11-27T10:00:00.000Z',
+        preferences: { theme: 'light', reducedMotion: false },
+        diagnostic: null,
+        objectives: {
+          'M01.L01.OBJ1': {
+            objectiveId: 'M01.L01.OBJ1',
+            status: 'demonstrated',
+            attempts: 1,
+            independentPasses: 1,
+            assistedPasses: 0,
+            hintsUsedTotal: 0,
+            solutionRevealedCount: 0,
+            lastPracticedAt: '2026-11-27T10:00:00.000Z',
+            lastIndependentPassAt: '2026-11-27T10:00:00.000Z',
+            reviewStepIndex: 0,
+            nextReviewAt: '2026-11-28T10:00:00.000Z',
+          },
+        },
+        labs: {},
+        predictions: {
+          'M01-L01-PRED1': {
+            challengeId: 'M01-L01-PRED1',
+            selectedOptionId: 'opt-c',
+            reasoningNote: 'legacy',
+            correct: true,
+            revealed: true,
+            timestamp: '2026-11-27T09:55:00.000Z',
+          },
+        },
+        quizzes: {},
+        reviewHistory: [],
+        notes: {},
+      },
+    };
+
+    let ctx!: ReturnType<typeof useProgress>;
+    render(
+      React.createElement(
+        ProgressProvider,
+        null,
+        React.createElement(ProgressHarness, {
+          onContext: (c) => {
+            ctx = c;
+          },
+        }),
+      ),
+    );
+    await waitFor(() => expect(ctx.hydrated).toBe(true));
+
+    expect(ctx.state.objectives['M01.L01.OBJ1']?.legacyUnverified).toBe(true);
+    expect(ctx.state.objectives['M01.L01.OBJ1']?.historicalAttainment).toBe(true);
+    expect(ctx.state.predictions['M01-L01-PRED1']?.firstAttempt?.variantId).toBe('v1');
+
+    // Partial new evidence (Q1 v1) preserves legacyUnverified!
+    act(() => {
+      ctx.submitQuizVariantAnswer({
+        quizId: 'M01-L01-Q1',
+        objectiveId: 'M01.L01.OBJ1',
+        selectedOptionId: 'a',
+        correct: true,
+        variantId: 'v1',
+      });
+    });
+    expect(ctx.state.objectives['M01.L01.OBJ1']?.legacyUnverified).toBe(true);
+    expect(getEffectiveObjectiveStatus(ctx.state.objectives['M01.L01.OBJ1'])).toBe('learning');
+
+    // Recover PRED1 via v2 + remaining checks -> clears legacyUnverified once OBJ1 reaches full verified coreMet and reaches 5/5
+    act(() => {
+      ctx.submitPrediction({
+        challengeId: 'M01-L01-PRED1',
+        selectedOptionId: 'opt-b',
+        reasoningNote: 'v2 recovery',
+        correct: true,
+        variantId: 'v2',
+      });
+      for (const q of M01_L01.misconceptionChecks) {
+        if (q.id === 'M01-L01-Q1') continue;
+        ctx.submitQuizVariantAnswer({
+          quizId: q.id,
+          objectiveId: q.objectiveId,
+          selectedOptionId: q.correctOptionId,
+          correct: true,
+          variantId: 'v1',
+        });
+      }
+      ctx.submitUnderstandingCheck({
+        checkId: 'M01-L01-MECH-OBJ3',
+        objectiveId: 'M01.L01.OBJ3',
+        selectedOptionId: 'a',
+        correct: true,
+        variantId: 'v1',
+      });
+      ctx.submitUnderstandingCheck({
+        checkId: 'M01-L01-MECH-OBJ5',
+        objectiveId: 'M01.L01.OBJ5',
+        selectedOptionId: 'c',
+        correct: true,
+        variantId: 'v1',
+      });
+      for (const lab of M01_L01.independentExercise) {
+        ctx.recordLabGrade({
+          labId: lab.id,
+          code: lab.solutionCode,
+          objectiveIds: lab.objectiveIds,
+          mode: 'assessment',
+          variantId: 'v1',
+          result: {
+            status: 'ok',
+            stdout: lab.expectedOutputs[0],
+            stderr: '',
+            truncated: false,
+            durationMs: 10,
+            allPassed: true,
+            passedCount: lab.tests.length + 2,
+            totalCount: lab.tests.length + 2,
+            cases: [],
+          },
+        });
+      }
+    });
+    expect(ctx.state.objectives['M01.L01.OBJ1']?.legacyUnverified).toBe(false);
+    for (const obj of M01_L01.objectives) {
+      expect(getEffectiveObjectiveStatus(ctx.state.objectives[obj.id])).toBe('demonstrated');
+    }
   });
 });
