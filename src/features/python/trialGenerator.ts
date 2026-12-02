@@ -88,9 +88,7 @@ export function generateDynamicTrials(
 
       trials.push({
         id: `dyn-score-trial-${i + 1}`,
-        label: exactMatch
-          ? `Hidden varied-input check ${i + 1} — matching target`
-          : `Hidden varied-input check ${i + 1} — non-matching target`,
+        label: `Hidden varied-input check ${i + 1}`,
         overrides: {
           raw_score: rawText,
           bonus: delta,
@@ -129,9 +127,7 @@ export function generateDynamicTrials(
 
       trials.push({
         id: `dyn-parcel-trial-${i + 1}`,
-        label: withinLimit
-          ? `Hidden varied-input check ${i + 1} — within weight limit`
-          : `Hidden varied-input check ${i + 1} — overweight parcel`,
+        label: `Hidden varied-input check ${i + 1}`,
         overrides: {
           raw_gross_kg: rawText,
           tare_kg: delta,

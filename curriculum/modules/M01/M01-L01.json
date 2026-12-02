@@ -391,7 +391,7 @@
       "inputTrials": [
         {
           "id": "lab1-trial1",
-          "label": "Hidden varied-input check 1 — matching target",
+          "label": "Hidden varied-input check 1",
           "overrides": {
             "raw_score": " 61.25 ",
             "bonus": 8.75,
@@ -408,7 +408,7 @@
         },
         {
           "id": "lab1-trial2",
-          "label": "Hidden varied-input check 2 — non-matching target",
+          "label": "Hidden varied-input check 2",
           "overrides": {
             "raw_score": " 50.0 ",
             "bonus": 5.0,
@@ -421,7 +421,7 @@
             "exact_target": { "type": "bool", "value": false }
           },
           "expectedStdout": "50.0 55.0 False",
-          "hintOnFail": "Ensure exact_target evaluates final_score == target_score dynamically rather than hardcoding True."
+          "hintOnFail": "Ensure exact_target evaluates final_score == target_score dynamically from the starting input variables."
         }
       ],
       "tests": [
@@ -507,7 +507,7 @@
           "inputTrials": [
             {
               "id": "lab1-v2-trial1",
-              "label": "Hidden varied-input check 1 — matching target",
+              "label": "Hidden varied-input check 1",
               "overrides": {
                 "raw_score": " 62.5 ",
                 "bonus": -2.5,
@@ -524,7 +524,7 @@
             },
             {
               "id": "lab1-v2-trial2",
-              "label": "Hidden varied-input check 2 — non-matching target",
+              "label": "Hidden varied-input check 2",
               "overrides": {
                 "raw_score": " 55.0 ",
                 "bonus": -5.0,
@@ -537,7 +537,7 @@
                 "exact_target": { "type": "bool", "value": false }
               },
               "expectedStdout": "55.0 50.0 False",
-              "hintOnFail": "Ensure exact_target evaluates (final_score == target_score) rather than hardcoding True."
+              "hintOnFail": "Ensure exact_target evaluates (final_score == target_score) dynamically from the starting input variables."
             }
           ],
           "tests": [
@@ -650,7 +650,7 @@
       "inputTrials": [
         {
           "id": "lab2-trial1",
-          "label": "Hidden varied-input check 1 — within weight limit",
+          "label": "Hidden varied-input check 1",
           "overrides": {
             "raw_gross_kg": " 21.5 ",
             "tare_kg": 1.5,
@@ -667,7 +667,7 @@
         },
         {
           "id": "lab2-trial2",
-          "label": "Hidden varied-input check 2 — overweight parcel",
+          "label": "Hidden varied-input check 2",
           "overrides": {
             "raw_gross_kg": " 16.5 ",
             "tare_kg": 1.5,
@@ -680,7 +680,7 @@
             "within_limit": { "type": "bool", "value": false }
           },
           "expectedStdout": "16.5 15.0 False False",
-          "hintOnFail": "Ensure at_exact_limit (==) and within_limit (<=) update dynamically for heavier parcels."
+          "hintOnFail": "Ensure at_exact_limit (==) and within_limit (<=) update dynamically from the starting input variables."
         }
       ],
       "tests": [
@@ -760,7 +760,7 @@
           "inputTrials": [
             {
               "id": "lab2-v2-trial1",
-              "label": "Hidden varied-input check 1 — within weight limit",
+              "label": "Hidden varied-input check 1",
               "overrides": {
                 "raw_gross_kg": " 12.25 ",
                 "tare_kg": 0.25,
@@ -777,7 +777,7 @@
             },
             {
               "id": "lab2-v2-trial2",
-              "label": "Hidden varied-input check 2 — overweight parcel",
+              "label": "Hidden varied-input check 2",
               "overrides": {
                 "raw_gross_kg": " 25.5 ",
                 "tare_kg": 0.5,
@@ -790,7 +790,7 @@
                 "within_limit": { "type": "bool", "value": false }
               },
               "expectedStdout": "25.5 25.0 False False",
-              "hintOnFail": "Avoid hardcoding True for exact_limit or within_limit."
+              "hintOnFail": "Compute at_exact_limit and within_limit dynamically from the starting input variables."
             }
           ],
           "tests": [

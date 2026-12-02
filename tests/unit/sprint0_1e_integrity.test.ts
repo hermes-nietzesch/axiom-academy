@@ -13,6 +13,11 @@ import {
 import { validateCurriculum } from '@curriculum/validate';
 import { deterministicShuffle } from '@/features/assessment/shuffleOptions';
 import {
+  getNextFreshVariantId,
+  resolveMechanismVariant,
+  resolvePredictionVariant,
+} from '@/features/assessment/understandingVariants';
+import {
   PythonRuntimeManager,
   evaluateTrialSnapshot,
   type WorkerLike,
@@ -656,6 +661,16 @@ print(baseline_score, final_score, exact_target)
     expect(tA1).toEqual(tA2);
     expect(tA1[0].overrides).not.toEqual(tB[0].overrides);
 
+    // Every fallback and dynamic trial label/hint must be non-outcome-bearing
+    for (const labVar of [lab1v1, lab1v2, lab2v1, lab2v2]) {
+      const dynTrials = generateDynamicTrials(labVar.trialGenerator!, `label-check-${labVar.variantId}`);
+      for (const trial of [...(labVar.inputTrials ?? []), ...dynTrials]) {
+        expect(trial.label).toMatch(/^Hidden varied-input check \d+$/);
+        expect(trial.label).not.toMatch(/matching target|non-matching|within weight limit|overweight/i);
+        expect(trial.hintOnFail).not.toMatch(/heavier parcels|hardcoding True/i);
+      }
+    }
+
     const manager = new PythonRuntimeManager(() => new ShippedNodePyodideWorker());
 
     // Audit R-1 lookup-table bypass MUST fail all four labs/variants and keep feedback private
@@ -684,6 +699,7 @@ print(baseline_score, final_score, exact_target)
       expect(c.message).not.toContain('Expected parsed_score ==');
       expect(c.message).not.toContain(String(dyn1v1[0].overrides.raw_score).trim());
       expect(c.label).not.toContain(String(dyn1v1[0].overrides.raw_score).trim());
+      expect(c.label).not.toMatch(/matching target|non-matching|within weight limit|overweight/i);
     }
 
     const lutLab1V2 = `
@@ -1045,4 +1061,169 @@ print(gross_kg, net_kg, at_exact_limit, within_limit)
       expect(getEffectiveObjectiveStatus(ctx.state.objectives[obj.id])).toBe('demonstrated');
     }
   });
+
+  it('Finding 1: understanding checks stay recoverable after exhausting authored retries (v1-v3), preserve history, and validate in Python 3', async () => {
+    // 1. Verify next-variant escalation beyond authored variants
+    expect(
+      getNextFreshVariantId({
+        authoredVariantIds: ['v1', 'v2', 'v3'],
+        attemptedVariantIds: ['v1', 'v2', 'v3'],
+        activeVariantId: 'v3',
+      }),
+    ).toBe('v4');
+    expect(
+      getNextFreshVariantId({
+        authoredVariantIds: ['v1', 'v2', 'v3'],
+        attemptedVariantIds: ['v1', 'v2', 'v3', 'v4'],
+        activeVariantId: 'v4',
+      }),
+    ).toBe('v5');
+
+    // 2. Verify generated v4/v5 snippets are distinct, seeded cleanly, and match real Python 3 execution
+    const predV4 = resolvePredictionVariant(M01_L01.predictionChallenge, 'v4', 'seed-u');
+    const predV4Repeat = resolvePredictionVariant(M01_L01.predictionChallenge, 'v4', 'seed-u');
+    const predV5 = resolvePredictionVariant(M01_L01.predictionChallenge, 'v5', 'seed-u');
+    expect(predV4).toEqual(predV4Repeat);
+    expect(predV4.code).not.toBe(predV5.code);
+
+    const ucObj3 = (M01_L01.understandingChecks ?? []).find((u) => u.objectiveId === 'M01.L01.OBJ3')!;
+    const ucObj5 = (M01_L01.understandingChecks ?? []).find((u) => u.objectiveId === 'M01.L01.OBJ5')!;
+    const mech3V4 = resolveMechanismVariant(ucObj3.mechanismCheck!, ucObj3.codeSnippet, 'v4', 'seed-u');
+    const mech5V4 = resolveMechanismVariant(ucObj5.mechanismCheck!, ucObj5.codeSnippet, 'v4', 'seed-u');
+    expect(mech3V4.codeSnippet).toBeTruthy();
+    expect(mech5V4.codeSnippet).toBeTruthy();
+    expect(mech3V4.options.find((o) => o.id === mech3V4.correctOptionId)?.text).toContain('rebinds only');
+    expect(mech5V4.options.find((o) => o.id === mech5V4.correctOptionId)?.text).toContain('ignores surrounding spaces');
+
+    const pyodide = await loadPyodide();
+    await pyodide.runPythonAsync(`
+import io, contextlib
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    exec(${JSON.stringify(predV4.code)}, {})
+actual_out = buf.getvalue().strip()
+`);
+    expect(pyodide.globals.get('actual_out')).toBe(predV4.actualOutput);
+
+    // 3. Exhaust v1, v2, v3 (plus rubric exposure on MECH-OBJ3 v1), confirm history & ineligibility, recover on v4
+    await clearAllStoredProgress();
+    let ctx!: ReturnType<typeof useProgress>;
+    render(
+      React.createElement(
+        ProgressProvider,
+        null,
+        React.createElement(ProgressHarness, {
+          onContext: (c) => {
+            ctx = c;
+          },
+        }),
+      ),
+    );
+    await waitFor(() => expect(ctx.hydrated).toBe(true));
+
+    act(() => {
+      for (const vid of ['v1', 'v2', 'v3']) {
+        ctx.submitPrediction({
+          challengeId: 'M01-L01-PRED1',
+          selectedOptionId: 'opt-d',
+          reasoningNote: `miss-${vid}`,
+          correct: false,
+          variantId: vid,
+        });
+      }
+      ctx.recordUnderstandingRubricExposure('M01-L01-MECH-OBJ3', 'M01.L01.OBJ3');
+      ctx.submitUnderstandingCheck({
+        checkId: 'M01-L01-MECH-OBJ3',
+        objectiveId: 'M01.L01.OBJ3',
+        selectedOptionId: 'a',
+        correct: true,
+        variantId: 'v1',
+        assisted: true,
+      });
+      for (const vid of ['v2', 'v3']) {
+        ctx.submitUnderstandingCheck({
+          checkId: 'M01-L01-MECH-OBJ3',
+          objectiveId: 'M01.L01.OBJ3',
+          selectedOptionId: 'a',
+          correct: false,
+          variantId: vid,
+        });
+      }
+      for (const vid of ['v1', 'v2', 'v3']) {
+        ctx.submitUnderstandingCheck({
+          checkId: 'M01-L01-MECH-OBJ5',
+          objectiveId: 'M01.L01.OBJ5',
+          selectedOptionId: 'b',
+          correct: false,
+          variantId: vid,
+        });
+      }
+    });
+
+    // Revealed v1..v3 cannot be replayed for credit
+    act(() => {
+      ctx.submitPrediction({
+        challengeId: 'M01-L01-PRED1',
+        selectedOptionId: 'opt-c',
+        reasoningNote: 'replay attempt',
+        correct: true,
+        variantId: 'v1',
+      });
+      ctx.submitUnderstandingCheck({
+        checkId: 'M01-L01-MECH-OBJ3',
+        objectiveId: 'M01.L01.OBJ3',
+        selectedOptionId: 'b',
+        correct: true,
+        variantId: 'v2',
+      });
+    });
+
+    for (const obj of M01_L01.objectives) {
+      expect(ctx.getObjectiveDimensions(obj.id).dimensions.understanding).toBe(false);
+    }
+
+    // Pass fresh v4 variants -> preserves v1..v3 history and unlocks understanding across all 5 objectives
+    act(() => {
+      ctx.submitPrediction({
+        challengeId: 'M01-L01-PRED1',
+        selectedOptionId: predV4.correctOptionId,
+        reasoningNote: 'fresh v4 pass',
+        correct: true,
+        variantId: 'v4',
+      });
+      ctx.submitUnderstandingCheck({
+        checkId: 'M01-L01-MECH-OBJ3',
+        objectiveId: 'M01.L01.OBJ3',
+        selectedOptionId: mech3V4.correctOptionId,
+        correct: true,
+        variantId: 'v4',
+      });
+      ctx.submitUnderstandingCheck({
+        checkId: 'M01-L01-MECH-OBJ5',
+        objectiveId: 'M01.L01.OBJ5',
+        selectedOptionId: mech5V4.correctOptionId,
+        correct: true,
+        variantId: 'v4',
+      });
+    });
+
+    expect(() => AxiomProgressStateSchema.parse(ctx.state)).not.toThrow();
+    expect(ctx.state.predictions['M01-L01-PRED1']?.firstAttempt?.variantId).toBe('v1');
+    expect(Object.keys(ctx.state.predictions['M01-L01-PRED1']?.variants ?? {})).toEqual([
+      'v1',
+      'v2',
+      'v3',
+      'v4',
+    ]);
+    expect(ctx.state.understandingChecks?.['M01-L01-MECH-OBJ3']?.variants?.v1?.assisted).toBe(true);
+    expect(
+      Object.keys(ctx.state.understandingChecks?.['M01-L01-MECH-OBJ3']?.variants ?? {}),
+    ).toEqual(['v1', 'v2', 'v3', 'v4']);
+    expect(
+      Object.keys(ctx.state.understandingChecks?.['M01-L01-MECH-OBJ5']?.variants ?? {}),
+    ).toEqual(['v1', 'v2', 'v3', 'v4']);
+    for (const obj of M01_L01.objectives) {
+      expect(ctx.getObjectiveDimensions(obj.id).dimensions.understanding).toBe(true);
+    }
+  }, 60_000);
 });

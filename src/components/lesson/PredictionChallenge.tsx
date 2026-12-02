@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, LockOpen, RefreshCw, XCircle } from 'lucide-react';
 import type { LessonPack } from '@curriculum/schemas/lesson.schema';
-import { getResolvedPredictionVariant } from '@curriculum/index';
+import {
+  getNextFreshVariantId,
+  resolvePredictionVariant,
+} from '@/features/assessment/understandingVariants';
 import { useProgress } from '@/features/progress/ProgressContext';
 import { deterministicShuffle } from '@/features/assessment/shuffleOptions';
 import { InlineCodeText } from '@/components/common/InlineCodeText';
@@ -22,7 +25,8 @@ export function PredictionChallenge({
   const [errorMsg, setErrorMsg] = useState<string>('');
   const optionRefs = useRef<Record<string, Array<HTMLButtonElement | null>>>({});
 
-  const resolved = getResolvedPredictionVariant(challenge, activeVariantId);
+  const assessmentSeed = state.assessmentSeed ?? 'default';
+  const resolved = resolvePredictionVariant(challenge, activeVariantId, assessmentSeed);
   const committedAttempt =
     saved?.variants?.[resolved.variantId] ??
     (saved?.firstAttempt?.variantId === resolved.variantId
@@ -57,13 +61,22 @@ export function PredictionChallenge({
   );
 
   const allVariantIds = ['v1', ...(challenge.variants?.map((v) => v.variantId) ?? [])];
-  const unseenVariantId = allVariantIds.find((vid) => {
-    if (vid === resolved.variantId) return false;
-    if (saved?.variants?.[vid]) return false;
-    if (saved?.firstAttempt?.variantId === vid) return false;
-    if (!saved?.firstAttempt && saved?.revealed && vid === 'v1') return false;
-    return true;
+  const attemptedVariantIds = new Set<string>(Object.keys(saved?.variants ?? {}));
+  if (saved?.firstAttempt?.variantId) {
+    attemptedVariantIds.add(saved.firstAttempt.variantId);
+  }
+  if (!saved?.firstAttempt && saved?.revealed) {
+    attemptedVariantIds.add('v1');
+  }
+  const nextFreshVariantId = getNextFreshVariantId({
+    authoredVariantIds: allVariantIds,
+    attemptedVariantIds,
+    activeVariantId: resolved.variantId,
+    excludeV1: Boolean(saved?.revealed),
   });
+  const priorLockedRetries = Array.from(attemptedVariantIds).filter(
+    (vid) => vid !== resolved.variantId && vid !== saved?.firstAttempt?.variantId,
+  );
 
   const displayedOptions = deterministicShuffle(
     resolved.options,
@@ -147,11 +160,16 @@ export function PredictionChallenge({
       </div>
 
       {saved?.firstAttempt && resolved.variantId !== saved.firstAttempt.variantId && (
-        <div style={{ marginBottom: 'var(--space-2)' }}>
+        <div style={{ marginBottom: 'var(--space-2)', display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
           <span className="badge">
             Opening prediction ({saved.firstAttempt.variantId}):{' '}
             {saved.firstAttempt.correct ? 'Matched' : 'Formative misprediction'} (locked)
           </span>
+          {priorLockedRetries.length > 0 && (
+            <span className="badge">
+              Prior retries locked: {priorLockedRetries.join(', ')}
+            </span>
+          )}
         </div>
       )}
 
@@ -254,7 +272,7 @@ export function PredictionChallenge({
             </p>
           </div>
 
-          {needsRecovery && unseenVariantId && (
+          {needsRecovery && (
             <div className="panel-recessed" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-2)' }}>
               <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                 First mispredictions (and migrated predictions) are formative. After reviewing the explanation above, prove your understanding on a fresh trace:
@@ -262,7 +280,7 @@ export function PredictionChallenge({
               <button
                 type="button"
                 className="btn btn-sm btn-primary"
-                onClick={() => handleSwitchVariant(unseenVariantId)}
+                onClick={() => handleSwitchVariant(nextFreshVariantId)}
               >
                 <RefreshCw size={13} aria-hidden="true" />
                 <span>Try Fresh Equivalent Understanding Check</span>

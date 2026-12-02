@@ -18,6 +18,20 @@ async function readProgress(page: Page): Promise<any> {
   });
 }
 
+async function assertPrivateVariedFeedback(page: Page) {
+  const resultsText = await page
+    .getByRole('region', { name: 'Deterministic test results' })
+    .innerText();
+  expect(resultsText).toContain('Hidden varied-input check 1');
+  expect(resultsText).toContain('Hidden varied-input check 2');
+  expect(resultsText).not.toMatch(
+    /matching target|non-matching target|within weight limit|overweight parcel|heavier parcels|hardcoding True/i,
+  );
+  expect(resultsText).not.toMatch(/Expected .* ==/);
+  expect(resultsText).not.toMatch(/Expected printed output/i);
+  expect(resultsText).not.toMatch(/KeyError:/);
+}
+
 test.describe('AXIOM Sprint 0.1E / 0.1E.1 Integrity, Recovery & Accessibility', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
@@ -106,11 +120,7 @@ test.describe('AXIOM Sprint 0.1E / 0.1E.1 Integrity, Recovery & Accessibility', 
       .toBeGreaterThan(attemptsBeforeLut);
 
     await expect(page.getByText(/[67]\/8 Passed/)).toBeVisible();
-    const resultsText = await page
-      .getByRole('region', { name: 'Deterministic test results' })
-      .innerText();
-    expect(resultsText).not.toMatch(/Expected .* ==/);
-    expect(resultsText).not.toMatch(/KeyError:/);
+    await assertPrivateVariedFeedback(page);
     progress = await readProgress(page);
     expect(progress.labs['M01-L01-lab1']?.passedIndependently).toBeFalsy();
     const attemptsBeforePass = progress.labs['M01-L01-lab1']?.attempts?.length ?? 0;
@@ -208,6 +218,7 @@ test.describe('AXIOM Sprint 0.1E / 0.1E.1 Integrity, Recovery & Accessibility', 
       })
       .toBeGreaterThan(v2AttemptsBeforeLut);
     await expect(page.getByText(/[67]\/8 Passed/)).toBeVisible();
+    await assertPrivateVariedFeedback(page);
 
     // Note: restore OBJ3 by passing Lab 1 v2 cleanly
     const v2AttemptsBeforePass = (await readProgress(page)).labs['M01-L01-lab1'].attempts.length;
@@ -267,6 +278,7 @@ test.describe('AXIOM Sprint 0.1E / 0.1E.1 Integrity, Recovery & Accessibility', 
       })
       .toBeGreaterThan(lab2AttemptsBeforeLut);
     await expect(page.getByText(/[56]\/7 Passed/)).toBeVisible();
+    await assertPrivateVariedFeedback(page);
 
     // Pass Lab 2 v1 genuinely (making v2 retest / variant switch available)
     const lab2v1BeforePass = (await readProgress(page)).labs['M01-L01-lab2'].attempts.length;
@@ -315,6 +327,7 @@ test.describe('AXIOM Sprint 0.1E / 0.1E.1 Integrity, Recovery & Accessibility', 
       })
       .toBeGreaterThan(lab2v2BeforeLut);
     await expect(page.getByText(/[56]\/7 Passed/)).toBeVisible();
+    await assertPrivateVariedFeedback(page);
 
     const lab2v2BeforePass = (await readProgress(page)).labs['M01-L01-lab2'].attempts.length;
     await replaceCodeMirror(
@@ -675,5 +688,164 @@ test.describe('AXIOM Sprint 0.1E / 0.1E.1 Integrity, Recovery & Accessibility', 
         `Route ${route} scrollable-region-focusable`,
       ).toEqual([]);
     }
+  });
+
+  test('Finding 1 regression: exhausting all three authored understanding check versions (v1-v3), reloading, preserving history, and recovering on fresh v4 prompts', async ({
+    page,
+  }) => {
+    await page.goto('/learn/M01/M01-L01');
+
+    // 1. Miss M01-L01-PRED1 across v1, v2, and v3
+    for (const [vid, wrongOptId] of [
+      ['v1', 'opt-a'],
+      ['v2', 'opt-a'],
+      ['v3', 'opt-b'],
+    ] as const) {
+      const predGroup = page.getByRole('radiogroup', { name: `Predicted stdout options (${vid})` });
+      await predGroup.locator(`[data-option-id="${wrongOptId}"]`).click();
+      await page.getByRole('button', { name: /Lock Prediction & Reveal Output/i }).click();
+      await expect(page.getByText('Recovery Check Available')).toBeVisible();
+      if (vid !== 'v3') {
+        await page.getByRole('button', { name: /Try Fresh Equivalent Understanding Check/i }).click();
+      }
+    }
+    await expect(page.getByRole('button', { name: /Try Fresh Equivalent Understanding Check/i })).toBeVisible();
+
+    // 2. Navigate to Chapter 5 and miss MECH-OBJ3 and MECH-OBJ5 across v1, v2, and v3
+    await page.locator('nav[aria-label="Chapter progress"] button', { hasText: '5.' }).click();
+    const mech3 = page.getByTestId('mechanism-check-M01-L01-MECH-OBJ3');
+    for (const [vid, wrongOptId] of [
+      ['v1', 'b'],
+      ['v2', 'a'],
+      ['v3', 'a'],
+    ] as const) {
+      await mech3.locator(`[data-option-id="${wrongOptId}"]`).click();
+      await mech3.getByRole('button', { name: 'Verify Mechanism Explanation' }).click();
+      await expect(mech3.getByText('Needs Review')).toBeVisible();
+      if (vid !== 'v3') {
+        await mech3.getByRole('button', { name: /Try Fresh Equivalent Mechanism Check/i }).click();
+      }
+    }
+
+    const mech5 = page.getByTestId('mechanism-check-M01-L01-MECH-OBJ5');
+    for (const [vid, wrongOptId] of [
+      ['v1', 'a'],
+      ['v2', 'b'],
+      ['v3', 'a'],
+    ] as const) {
+      await mech5.locator(`[data-option-id="${wrongOptId}"]`).click();
+      await mech5.getByRole('button', { name: 'Verify Mechanism Explanation' }).click();
+      await expect(mech5.getByText('Needs Review')).toBeVisible();
+      if (vid !== 'v3') {
+        await mech5.getByRole('button', { name: /Try Fresh Equivalent Mechanism Check/i }).click();
+      }
+    }
+
+    // 3. Reload after exhausting v1..v3 and verify persisted history & ineligibility
+    await page.reload();
+    await expect
+      .poll(async () => {
+        const p = await readProgress(page);
+        return Boolean(
+          p?.predictions?.['M01-L01-PRED1']?.variants?.v3 &&
+            p?.understandingChecks?.['M01-L01-MECH-OBJ3']?.variants?.v3 &&
+            p?.understandingChecks?.['M01-L01-MECH-OBJ5']?.variants?.v3,
+        );
+      })
+      .toBe(true);
+
+    const progressBeforeRecovery = await readProgress(page);
+    expect(Object.keys(progressBeforeRecovery.predictions['M01-L01-PRED1'].variants)).toEqual([
+      'v1',
+      'v2',
+      'v3',
+    ]);
+    expect(progressBeforeRecovery.predictions['M01-L01-PRED1'].firstAttempt.variantId).toBe('v1');
+    for (const checkId of ['M01-L01-MECH-OBJ3', 'M01-L01-MECH-OBJ5']) {
+      expect(Object.keys(progressBeforeRecovery.understandingChecks[checkId].variants)).toEqual([
+        'v1',
+        'v2',
+        'v3',
+      ]);
+      expect(progressBeforeRecovery.understandingChecks[checkId].firstAttempt.variantId).toBe('v1');
+    }
+    expect(
+      progressBeforeRecovery.evidenceRecords.some(
+        (rec: { evidenceType: string; outcome: string }) =>
+          rec.evidenceType === 'understanding' && rec.outcome === 'pass',
+      ),
+    ).toBe(false);
+
+    // 4. Earn understanding on fresh v4 mechanism checks
+    if (!(await mech3.isVisible())) {
+      await page.locator('nav[aria-label="Chapter progress"] button', { hasText: '5.' }).click();
+    }
+    await expect(mech3.getByText('Needs Review')).toBeVisible();
+    await expect(mech3.getByRole('radio').first()).toBeDisabled();
+    await mech3.getByRole('button', { name: /Try Fresh Equivalent Mechanism Check/i }).click();
+    await expect(mech3.getByText('Variant v4')).toBeVisible();
+    await mech3.getByRole('radio', { name: /rebinds only/i }).click();
+    await mech3.getByRole('button', { name: 'Verify Mechanism Explanation' }).click();
+    await expect(mech3.getByText('Understanding Verified')).toBeVisible();
+
+    await expect(mech5.getByText('Needs Review')).toBeVisible();
+    await expect(mech5.getByRole('radio').first()).toBeDisabled();
+    await mech5.getByRole('button', { name: /Try Fresh Equivalent Mechanism Check/i }).click();
+    await expect(mech5.getByText('Variant v4')).toBeVisible();
+    await mech5.getByRole('radio', { name: /ignores surrounding spaces natively/i }).click();
+    await mech5.getByRole('button', { name: 'Verify Mechanism Explanation' }).click();
+    await expect(mech5.getByText('Understanding Verified')).toBeVisible();
+
+    // 5. Switch to Chapter 1, verify locked v3 state, then earn understanding on fresh v4 prediction trace
+    await page.locator('nav[aria-label="Chapter progress"] button', { hasText: '1.' }).click();
+    await expect(page.getByText('Recovery Check Available')).toBeVisible();
+    await expect(page.getByText('Recovery Variant v3')).toBeVisible();
+    await expect(
+      page.getByRole('radiogroup', { name: 'Predicted stdout options (v3)' }).getByRole('radio').first(),
+    ).toBeDisabled();
+
+    await page.getByRole('button', { name: /Try Fresh Equivalent Understanding Check/i }).click();
+    await expect(page.getByText('Recovery Variant v4')).toBeVisible();
+    const predV4Code = await page.getByLabel('Prediction code snippet').innerText();
+    const baseMatch = /=\s*"(\d+)"/.exec(predV4Code);
+    expect(baseMatch).not.toBeNull();
+    const isFloatTrace = predV4Code.includes('float(');
+    const expectedOut = `False ${baseMatch![1]}${isFloatTrace ? '.0' : ''} ${isFloatTrace ? 'float' : 'int'}`;
+
+    const predV4Group = page.getByRole('radiogroup', { name: 'Predicted stdout options (v4)' });
+    await predV4Group.getByRole('radio', { name: new RegExp(expectedOut) }).click();
+    await page.getByRole('button', { name: /Lock Prediction & Reveal Output/i }).click();
+    await expect(page.getByText('Understanding Verified')).toBeVisible();
+
+    // 6. Verify all 3 history chains preserved (v1..v4) and understanding verified across all 5 objectives
+    const afterRecovery = await readProgress(page);
+    expect(Object.keys(afterRecovery.predictions['M01-L01-PRED1'].variants)).toEqual([
+      'v1',
+      'v2',
+      'v3',
+      'v4',
+    ]);
+    expect(afterRecovery.predictions['M01-L01-PRED1'].firstAttempt.variantId).toBe('v1');
+    expect(afterRecovery.predictions['M01-L01-PRED1'].variants.v4.correct).toBe(true);
+    for (const checkId of ['M01-L01-MECH-OBJ3', 'M01-L01-MECH-OBJ5']) {
+      expect(Object.keys(afterRecovery.understandingChecks[checkId].variants)).toEqual([
+        'v1',
+        'v2',
+        'v3',
+        'v4',
+      ]);
+      expect(afterRecovery.understandingChecks[checkId].firstAttempt.variantId).toBe('v1');
+      expect(afterRecovery.understandingChecks[checkId].variants.v4.correct).toBe(true);
+    }
+    for (const objId of ['M01.L01.OBJ1', 'M01.L01.OBJ2', 'M01.L01.OBJ3', 'M01.L01.OBJ4', 'M01.L01.OBJ5']) {
+      expect(afterRecovery.objectives[objId]?.dimensions?.understanding).toBe(true);
+    }
+
+    // 7. Reload and confirm v4 Understanding Verified persists
+    await page.reload();
+    await expect(page.getByText('Understanding Verified').first()).toBeVisible();
+    await page.locator('nav[aria-label="Chapter progress"] button', { hasText: '5.' }).click();
+    await expect(mech3.getByText('Understanding Verified')).toBeVisible();
+    await expect(mech5.getByText('Understanding Verified')).toBeVisible();
   });
 });

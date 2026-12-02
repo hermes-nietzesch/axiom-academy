@@ -1,7 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info, RefreshCw, Save, ShieldCheck, XCircle } from 'lucide-react';
 import type { MechanismCheckItem } from '@curriculum/schemas/lesson.schema';
-import { getResolvedMechanismVariant } from '@curriculum/index';
+import {
+  getNextFreshVariantId,
+  resolveMechanismVariant,
+} from '@/features/assessment/understandingVariants';
 import { useProgress } from '@/features/progress/ProgressContext';
 import { InlineCodeText } from '@/components/common/InlineCodeText';
 import { deterministicShuffle, positionLetter } from '@/features/assessment/shuffleOptions';
@@ -116,8 +119,9 @@ export function UnderstandingCheck({
     recordUnderstandingRubricExposure,
   ]);
 
+  const assessmentSeed = state.assessmentSeed ?? 'default';
   const resolvedMech = mechanismCheck
-    ? getResolvedMechanismVariant(mechanismCheck, codeSnippet, activeVariantId)
+    ? resolveMechanismVariant(mechanismCheck, codeSnippet, activeVariantId, assessmentSeed)
     : null;
 
   const committedAttempt =
@@ -152,15 +156,24 @@ export function UnderstandingCheck({
   const allVariantIds = mechanismCheck
     ? ['v1', ...(mechanismCheck.variants?.map((v) => v.variantId) ?? [])]
     : [];
-  const unseenVariantId = mechanismCheck
-    ? allVariantIds.find((vid) => {
-        if (vid === resolvedMech?.variantId) return false;
-        if (savedMech?.variants?.[vid]) return false;
-        if (savedMech?.firstAttempt?.variantId === vid) return false;
-        if (!savedMech?.firstAttempt && savedMech?.selectedOptionId && vid === 'v1') return false;
-        return true;
+  const attemptedVariantIds = new Set<string>(Object.keys(savedMech?.variants ?? {}));
+  if (savedMech?.firstAttempt?.variantId) {
+    attemptedVariantIds.add(savedMech.firstAttempt.variantId);
+  }
+  if (!savedMech?.firstAttempt && savedMech?.selectedOptionId) {
+    attemptedVariantIds.add('v1');
+  }
+  const nextFreshVariantId = mechanismCheck && resolvedMech
+    ? getNextFreshVariantId({
+        authoredVariantIds: allVariantIds,
+        attemptedVariantIds,
+        activeVariantId: resolvedMech.variantId,
+        excludeV1: isV1RubricExposed,
       })
     : undefined;
+  const priorLockedRetries = Array.from(attemptedVariantIds).filter(
+    (vid) => vid !== resolvedMech?.variantId && vid !== savedMech?.firstAttempt?.variantId,
+  );
 
   const handleSaveAndCompare = () => {
     if (!traceAnswer.trim() && !reasoning.trim()) {
@@ -442,7 +455,7 @@ export function UnderstandingCheck({
           )}
 
           {savedMech?.firstAttempt && resolvedMech.variantId !== savedMech.firstAttempt.variantId && (
-            <div style={{ marginBottom: '0.45rem' }}>
+            <div style={{ marginBottom: '0.45rem', display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
               <span className="badge">
                 First attempt ({savedMech.firstAttempt.variantId}):{' '}
                 {savedMech.firstAttempt.assisted
@@ -452,6 +465,11 @@ export function UnderstandingCheck({
                     : 'Missed'}{' '}
                 (locked)
               </span>
+              {priorLockedRetries.length > 0 && (
+                <span className="badge">
+                  Prior retries locked: {priorLockedRetries.join(', ')}
+                </span>
+              )}
             </div>
           )}
 
@@ -528,11 +546,11 @@ export function UnderstandingCheck({
               >
                 Verify Mechanism Explanation
               </button>
-              {isActiveV1Exposed && unseenVariantId && (
+              {isActiveV1Exposed && nextFreshVariantId && (
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => handleSwitchVariant(unseenVariantId)}
+                  onClick={() => handleSwitchVariant(nextFreshVariantId)}
                 >
                   <RefreshCw size={13} aria-hidden="true" />
                   <span>Try Fresh Equivalent Mechanism Check</span>
@@ -566,12 +584,12 @@ export function UnderstandingCheck({
                 </p>
               </div>
 
-              {!hasVerifiedMechPass && unseenVariantId && (
+              {!hasVerifiedMechPass && nextFreshVariantId && (
                 <div>
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
-                    onClick={() => handleSwitchVariant(unseenVariantId)}
+                    onClick={() => handleSwitchVariant(nextFreshVariantId)}
                   >
                     <RefreshCw size={13} aria-hidden="true" />
                     <span>Try Fresh Equivalent Mechanism Check</span>
